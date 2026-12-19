@@ -87,13 +87,17 @@ export const AdventureHub: React.FC<AdventureHubProps> = ({
 
     try {
       const apiKey = getStoredApiKey();
+      const targetChapters =
+        zone.chapterId === 'ch7'
+          ? ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6']
+          : [zone.chapterId];
       const result = await requestQuestions(
         zone.name,
         ENCOUNTER_COUNT,
         apiKey,
         true,
         difficulty,
-        [zone.chapterId]
+        targetChapters
       );
 
       if (useDoubleCoin && profile.consumables.doubleCoin > 0) {

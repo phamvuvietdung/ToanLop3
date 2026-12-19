@@ -18,6 +18,14 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+function normalizeQuestionText(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[.,;:!?()[\]{}"'“”]/g, '')
+    .trim();
+}
+
 /**
  * Build exactly 4 unique, non-colliding multiple-choice options and return shuffled list + correctIndex.
  */
@@ -264,14 +272,41 @@ function generateSingleQuestion(
         hint = `M chia AB thành 2 phần bằng nhau (AM = MB = ${total / 2} cm). N chia AM thành 2 phần bằng nhau. Chú ý NB = NM + MB!`;
         explanation = `AM = MB = ${total} : 2 = ${total / 2} cm. NM = ${total / 2} : 2 = ${quarter} cm. Vậy NB = NM + MB = ${quarter} + ${total / 2} = ${total - quarter} (cm).`;
       } else if (normalized.includes('khối')) {
-        question = `Bạn Minh ghép 2 khối lập phương giống nhau sát cạnh thành 1 khối hộp chữ nhật mới. Khối hộp chữ nhật mới đó có bao nhiêu đỉnh và bao nhiêu mặt?`;
-        ({ options, correctIndex } = buildUniqueOptions('8 đỉnh, 6 mặt', [
-          '16 đỉnh, 12 mặt',
-          '12 đỉnh, 10 mặt',
-          '8 đỉnh, 10 mặt',
-        ]));
-        hint = `Dù ghép từ 2 khối lập phương thì hình tạo thành vẫn là một khối hộp chữ nhật nhé!`;
-        explanation = `Khối hộp chữ nhật luôn có đúng 8 đỉnh, 6 mặt và 12 cạnh.`;
+        const variant = (index + rand(0, 3)) % 4;
+        if (variant === 0) {
+          const count = rand(2, 5);
+          question = `Bạn Minh ghép ${count} khối lập phương giống nhau thẳng hàng thành 1 khối hộp chữ nhật mới. Khối hộp chữ nhật mới đó có bao nhiêu đỉnh và bao nhiêu mặt?`;
+          ({ options, correctIndex } = buildUniqueOptions('8 đỉnh, 6 mặt', [
+            `${count * 8} đỉnh, ${count * 6} mặt`,
+            '12 đỉnh, 10 mặt',
+            '8 đỉnh, 10 mặt',
+          ]));
+          hint = `Dù ghép từ ${count} khối lập phương thì hình tạo thành vẫn là một khối hộp chữ nhật nhé!`;
+          explanation = `Khối hộp chữ nhật luôn có đúng 8 đỉnh, 6 mặt và 12 cạnh.`;
+        } else if (variant === 1) {
+          const edge = rand(4, 12);
+          const totalLen = edge * 12;
+          question = `Một khung đèn lồng hình khối lập phương có độ dài mỗi cạnh là ${edge} cm. Tổng độ dài tất cả các cạnh của khung đèn là:`;
+          ({ options, correctIndex } = buildNumericOptions(totalLen, [edge * 6, edge * 8, totalLen + edge], 'cm'));
+          hint = `Khối lập phương có tất cả 12 cạnh bằng nhau. Bé lấy ${edge} × 12 nhé!`;
+          explanation = `Tổng độ dài 12 cạnh là: ${edge} × 12 = ${totalLen} (cm).`;
+        } else if (variant === 2) {
+          const stacked = rand(3, 6);
+          const hiddenFaces = (stacked - 1) * 2;
+          const totalFaces = stacked * 6;
+          const visibleFaces = totalFaces - hiddenFaces;
+          question = `Xếp chồng ${stacked} khối lập phương giống nhau lên thành một cột thẳng đứng. Hỏi có tất cả bao nhiêu mặt hình vuông lộ ra xung quanh (kể cả mặt trên cùng và mặt đáy)?`;
+          ({ options, correctIndex } = buildNumericOptions(visibleFaces, [totalFaces, visibleFaces + 2, visibleFaces - 2], 'mặt'));
+          hint = `Mỗi chỗ tiếp giáp giữa 2 khối làm ẩn đi 2 mặt. Có ${stacked - 1} chỗ tiếp giáp nên ẩn đi ${hiddenFaces} mặt.`;
+          explanation = `Tổng số mặt ban đầu: ${stacked} × 6 = ${totalFaces}. Số mặt bị che: ${stacked - 1} × 2 = ${hiddenFaces}. Số mặt lộ ra: ${totalFaces} - ${hiddenFaces} = ${visibleFaces} (mặt).`;
+        } else {
+          const cubes = rand(2, 6);
+          const edges = cubes * 12;
+          question = `Cô giáo chuẩn bị ${cubes} bộ que tính rời để mỗi bộ lắp vừa khít 1 khối lập phương. Hỏi cô giáo cần tất cả bao nhiêu que tính bằng nhau?`;
+          ({ options, correctIndex } = buildNumericOptions(edges, [cubes * 8, cubes * 6, edges + 4], 'que tính'));
+          hint = `Mỗi khối lập phương cần đúng 12 cạnh (12 que tính).`;
+          explanation = `Số que tính cần dùng là: ${cubes} × 12 = ${edges} (que tính).`;
+        }
       } else {
         // Advanced perimeter: reverse problem or find length from perimeter & width
         if (index % 2 === 1) {
@@ -322,15 +357,46 @@ function generateSingleQuestion(
         hint = `Trung điểm chia đoạn thẳng thành hai đoạn bằng nhau: AM = AB : 2.`;
         explanation = `Độ dài đoạn AM là: ${length} : 2 = ${half} (cm).`;
       } else if (normalized.includes('khối')) {
+        const variant = (index + rand(0, 4)) % 5;
         const shape = pick(['khối lập phương', 'khối hộp chữ nhật']);
-        question = `Một ${shape} có bao nhiêu đỉnh và bao nhiêu mặt?`;
-        ({ options, correctIndex } = buildUniqueOptions('8 đỉnh, 6 mặt', [
-          '6 đỉnh, 8 mặt',
-          '8 đỉnh, 12 mặt',
-          '12 đỉnh, 6 mặt',
-        ]));
-        hint = `Bé đếm các mặt và đỉnh của một hộp quà hoặc viên xúc xắc nhé!`;
-        explanation = `Mỗi ${shape} đều có 8 đỉnh, 6 mặt và 12 cạnh.`;
+        if (variant === 0) {
+          question = `Một ${shape} có bao nhiêu đỉnh và bao nhiêu mặt?`;
+          ({ options, correctIndex } = buildUniqueOptions('8 đỉnh, 6 mặt', [
+            '6 đỉnh, 8 mặt',
+            '8 đỉnh, 12 mặt',
+            '12 đỉnh, 6 mặt',
+          ]));
+          hint = `Bé đếm các mặt và đỉnh của một hộp quà hoặc viên xúc xắc nhé!`;
+          explanation = `Mỗi ${shape} đều có 8 đỉnh, 6 mặt và 12 cạnh.`;
+        } else if (variant === 1) {
+          const boxCount = rand(2, 5);
+          const totalFaces = boxCount * 6;
+          const obj = pick(['viên xúc xắc', 'hộp quà hình lập phương', 'chiếc hộp giấy hình hộp chữ nhật']);
+          question = `Có ${boxCount} ${obj} để rời nhau. Hỏi tất cả chúng có bao nhiêu mặt?`;
+          ({ options, correctIndex } = buildNumericOptions(totalFaces, [boxCount * 8, boxCount * 4, totalFaces + 6], 'mặt'));
+          hint = `Mỗi khối đều có 6 mặt. Bé lấy ${boxCount} × 6 nhé!`;
+          explanation = `Tổng số mặt là: ${boxCount} × 6 = ${totalFaces} (mặt).`;
+        } else if (variant === 2) {
+          const boxCount = rand(2, 4);
+          const totalVertices = boxCount * 8;
+          question = `Bé có ${boxCount} ${shape} tách rời nhau. Hỏi tổng số đỉnh của tất cả các khối đó là bao nhiêu?`;
+          ({ options, correctIndex } = buildNumericOptions(totalVertices, [boxCount * 6, boxCount * 12, totalVertices + 2], 'đỉnh'));
+          hint = `Mỗi ${shape} có đúng 8 đỉnh. Bé tính ${boxCount} × 8 nhé!`;
+          explanation = `Tổng số đỉnh là: ${boxCount} × 8 = ${totalVertices} (đỉnh).`;
+        } else if (variant === 3) {
+          const edge = rand(3, 9);
+          const obj = pick(['khối gỗ lập phương', 'hộp phấn lập phương', 'viên gạch lập phương']);
+          question = `Một ${obj} có tất cả 12 cạnh bằng nhau, mỗi cạnh dài ${edge} cm. Tổng độ dài 4 cạnh của một mặt là:`;
+          ({ options, correctIndex } = buildNumericOptions(edge * 4, [edge * 6, edge * 12, edge + 4], 'cm'));
+          hint = `Mỗi mặt của khối lập phương là hình vuông gồm 4 cạnh bằng nhau.`;
+          explanation = `Tổng độ dài 4 cạnh là: ${edge} × 4 = ${edge * 4} (cm).`;
+        } else {
+          const boxCount = rand(2, 5);
+          question = `Để dán giấy màu phủ kín toàn bộ các mặt của ${boxCount} chiếc hộp hình lập phương rời nhau, bé cần dán tất cả bao nhiêu mặt vuông?`;
+          ({ options, correctIndex } = buildNumericOptions(boxCount * 6, [boxCount * 4, boxCount * 8, boxCount * 12], 'mặt'));
+          hint = `Mỗi chiếc hộp hình lập phương có 6 mặt vuông.`;
+          explanation = `Số mặt vuông cần dán là: ${boxCount} × 6 = ${boxCount * 6} (mặt).`;
+        }
       } else {
         if (index % 2 === 1) {
           const cd = rand(8, 20);
@@ -924,32 +990,76 @@ function generateSingleQuestion(
 export function getFallbackQuestionsForTopic(
   topic: string,
   count: number = 10,
-  difficulty: DifficultyLevel = 'basic'
+  difficulty: DifficultyLevel = 'basic',
+  excludeNormalized?: Set<string>
 ): Question[] {
   const questions: Question[] = [];
+  const usedInBatch = new Set<string>();
+  const isBlocked = (text: string) => {
+    const key = normalizeQuestionText(text);
+    return usedInBatch.has(key) || Boolean(excludeNormalized && excludeNormalized.has(key));
+  };
+
   for (let i = 1; i <= count; i++) {
-    questions.push(generateSingleQuestion(topic, i, difficulty));
+    let chosen: Question | null = null;
+    for (let attempt = 0; attempt < 45; attempt++) {
+      const candidate = generateSingleQuestion(topic, i + attempt, difficulty);
+      candidate.id = i;
+      if (!isBlocked(candidate.question)) {
+        chosen = candidate;
+        break;
+      }
+    }
+
+    // Extra safety fallback if a super narrow topic pool was exhausted
+    if (!chosen) {
+      const altTopics = ['Ôn tập phép cộng, phép trừ trong phạm vi 1000', 'Biểu thức số', 'Ôn tập các số đến 1000'];
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const altTopic = altTopics[attempt % altTopics.length];
+        const candidate = generateSingleQuestion(altTopic, i + attempt, difficulty);
+        candidate.id = i;
+        candidate.category = topic;
+        if (!isBlocked(candidate.question)) {
+          chosen = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!chosen) {
+      chosen = generateSingleQuestion(topic, i, difficulty);
+      chosen.id = i;
+    }
+
+    usedInBatch.add(normalizeQuestionText(chosen.question));
+    questions.push(chosen);
   }
   return questions;
 }
 
 /**
  * Sinh đề ôn tập tổng hợp từ danh sách các Chủ đề tùy chọn (từ 1 đến 6 chủ đề).
- * Phân bổ đều câu hỏi qua từng chủ đề đã chọn, không bỏ sót chủ đề nào.
+ * Phân bổ đều câu hỏi qua từng chủ đề đã chọn, không bỏ sót chủ đề nào và không trùng câu hỏi với 2 lần chơi gần nhất.
  */
 export function getFallbackQuestionsForChapters(
   chapterIds: string[],
   count: number = 10,
-  difficulty: DifficultyLevel = 'basic'
+  difficulty: DifficultyLevel = 'basic',
+  excludeNormalized?: Set<string>
 ): Question[] {
   const selectedChapters = TOC.filter((c) => chapterIds.includes(c.id));
   if (selectedChapters.length === 0) {
-    return getFallbackQuestionsForTopic('Ôn tập chung', count, difficulty);
+    return getFallbackQuestionsForTopic('Ôn tập chung', count, difficulty, excludeNormalized);
   }
 
   const shuffledChapters = shuffle(selectedChapters);
   const questions: Question[] = [];
+  const usedInBatch = new Set<string>();
   const lastLessonByChapter = new Map<string, string>();
+  const isBlocked = (text: string) => {
+    const key = normalizeQuestionText(text);
+    return usedInBatch.has(key) || Boolean(excludeNormalized && excludeNormalized.has(key));
+  };
 
   for (let i = 1; i <= count; i++) {
     const ch = shuffledChapters[(i - 1) % shuffledChapters.length];
@@ -959,13 +1069,51 @@ export function getFallbackQuestionsForChapters(
     );
     const pool = nonReviewLessons.length > 0 ? nonReviewLessons : ch.lessons;
     const candidates = pool.filter((l) => l.id !== lastLessonId);
-    const lesson = pick(candidates.length > 0 ? candidates : pool);
-    lastLessonByChapter.set(ch.id, lesson.id);
-
     const shortChTag = ch.title.match(/Chủ đề \d+/i)?.[0] || ch.title;
-    const q = generateSingleQuestion(lesson.title, i, difficulty, shortChTag);
-    q.category = `${shortChTag} · ${lesson.title.replace(/^Bài\s+\d+\.\s*/i, '')}`;
-    questions.push(q);
+
+    let chosen: Question | null = null;
+    let chosenLessonId = '';
+
+    for (let attempt = 0; attempt < 45; attempt++) {
+      const lesson = pick(
+        attempt < 15 && candidates.length > 0 ? candidates : pool
+      );
+      const q = generateSingleQuestion(lesson.title, i + attempt, difficulty, shortChTag);
+      q.id = i;
+      q.category = `${shortChTag} · ${lesson.title.replace(/^Bài\s+\d+\.\s*/i, '')}`;
+      if (!isBlocked(q.question)) {
+        chosen = q;
+        chosenLessonId = lesson.id;
+        break;
+      }
+    }
+
+    if (!chosen) {
+      const fallbackPool = TOC.flatMap((c) => c.lessons);
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const lesson = pick(fallbackPool);
+        const q = generateSingleQuestion(lesson.title, i + attempt, difficulty, shortChTag);
+        q.id = i;
+        q.category = `${shortChTag} · ${lesson.title.replace(/^Bài\s+\d+\.\s*/i, '')}`;
+        if (!isBlocked(q.question)) {
+          chosen = q;
+          chosenLessonId = lesson.id;
+          break;
+        }
+      }
+    }
+
+    if (!chosen) {
+      const lesson = pick(pool);
+      chosen = generateSingleQuestion(lesson.title, i, difficulty, shortChTag);
+      chosen.id = i;
+      chosen.category = `${shortChTag} · ${lesson.title.replace(/^Bài\s+\d+\.\s*/i, '')}`;
+      chosenLessonId = lesson.id;
+    }
+
+    lastLessonByChapter.set(ch.id, chosenLessonId);
+    usedInBatch.add(normalizeQuestionText(chosen.question));
+    questions.push(chosen);
   }
 
   return questions;

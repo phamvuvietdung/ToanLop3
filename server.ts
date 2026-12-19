@@ -35,8 +35,16 @@ async function generateWithGemini(
   modelName: string,
   apiKey?: string,
   difficulty: "basic" | "advanced" = "basic",
-  selectedChapterIds?: string[]
+  selectedChapterIds?: string[],
+  excludeQuestions?: string[]
 ) {
+  const excludeBlock =
+    Array.isArray(excludeQuestions) && excludeQuestions.length > 0
+      ? `\n\nDANH SÁCH CÂU HỎI ĐÃ DÙNG TRONG 2 LẦN CHƠI GẦN NHẤT (TUYỆT ĐỐI KHÔNG ĐƯỢC LẶP LẠI):\n${excludeQuestions
+          .slice(0, 30)
+          .map((q) => `- ${q}`)
+          .join("\n")}`
+      : "";
   const difficultyGuide =
     difficulty === "advanced"
       ? `CẤP ĐỘ: NÂNG CAO (Thử thách tư duy cho học sinh khá giỏi lớp 3)
@@ -68,7 +76,7 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
 - options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (ghi rõ đơn vị nếu có)
 - correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
 - hint: Câu gợi ý từng bước, không nói thẳng đáp án
-- explanation: Lời giải chi tiết`;
+- explanation: Lời giải chi tiết${excludeBlock}`;
   } else {
     prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
 
@@ -89,7 +97,7 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
 - correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
 - hint: Câu gợi ý từng bước, khơi gợi tư duy cho bé (tuyệt đối không nói thẳng đáp án)
 - explanation: Lời giải chi tiết
-`;
+${excludeBlock}`;
   }
 
   const ai = getAIClient(apiKey);
@@ -175,12 +183,21 @@ async function startServer() {
       apiKey,
       difficulty = "basic",
       selectedChapterIds,
+      excludeQuestions,
     } = req.body;
     const safeDifficulty: "basic" | "advanced" = difficulty === "advanced" ? "advanced" : "basic";
     const safeChapters: string[] | undefined =
       Array.isArray(selectedChapterIds) && selectedChapterIds.length > 0
         ? selectedChapterIds.filter((id: any) => typeof id === "string")
         : undefined;
+    const safeExcludeList: string[] = Array.isArray(excludeQuestions)
+      ? excludeQuestions.filter((q: any) => typeof q === "string" && q.trim().length > 0)
+      : [];
+    const excludeNormalized = new Set<string>(
+      safeExcludeList.map((q) =>
+        q.toLowerCase().replace(/\s+/g, " ").replace(/[.,;:!?()[\]{}"'“”]/g, "").trim()
+      )
+    );
 
     if (!topic && !safeChapters) {
       return res.status(400).json({ error: "Thiếu thông tin chủ đề (topic)" });
@@ -189,8 +206,8 @@ async function startServer() {
     const effectiveKey = (apiKey && typeof apiKey === "string" ? apiKey.trim() : "") || process.env.GEMINI_API_KEY || "";
     if (!effectiveKey) {
       const fallback = safeChapters
-        ? getFallbackQuestionsForChapters(safeChapters, count, safeDifficulty)
-        : getFallbackQuestionsForTopic(topic, count, safeDifficulty);
+        ? getFallbackQuestionsForChapters(safeChapters, count, safeDifficulty, excludeNormalized)
+        : getFallbackQuestionsForTopic(topic, count, safeDifficulty, excludeNormalized);
       return res.json({
         questions: fallback,
         notice: "Đang học với Bộ đề thông minh chuẩn SGK Toán 3 (Miễn phí & không cần API Key).",
@@ -198,12 +215,12 @@ async function startServer() {
       });
     }
 
-    // Check cache first to avoid burning quota unnecessarily
+    // Check cache first only when no exclusions are requested
     const keyFingerprint = effectiveKey.slice(-6);
     const chapterKey = safeChapters ? [...safeChapters].sort().join(",") : "";
     const cacheKey = `${keyFingerprint}_${(topic || "").trim()}_${count}_${safeDifficulty}_${chapterKey}`;
     const cached = topicCache.get(cacheKey);
-    if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    if (!forceRefresh && safeExcludeList.length === 0 && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return res.json({ questions: cached.questions, fromCache: true });
     }
 
@@ -215,7 +232,8 @@ async function startServer() {
         "gemini-3.8-flash",
         effectiveKey,
         safeDifficulty,
-        safeChapters
+        safeChapters,
+        safeExcludeList
       );
       topicCache.set(cacheKey, { timestamp: Date.now(), questions });
       return res.json({ questions });
@@ -246,7 +264,8 @@ async function startServer() {
           "gemini-3.1-flash-lite",
           effectiveKey,
           safeDifficulty,
-          safeChapters
+          safeChapters,
+          safeExcludeList
         );
         topicCache.set(cacheKey, { timestamp: Date.now(), questions });
         return res.json({ questions, fallbackModelUsed: true });

@@ -91,6 +91,17 @@ export const AdventureStageView: React.FC<AdventureStageViewProps> = ({
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
   const stepTimerRef = useRef<number | null>(null);
+  const actionTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (stepTimerRef.current !== null) {
+        window.clearTimeout(stepTimerRef.current);
+      }
+      actionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      actionTimersRef.current = [];
+    };
+  }, []);
   const currentQuestion = questions[stageIdx];
   const currentMonster = encounters[stageIdx];
   const timing = useMemo(
@@ -175,13 +186,15 @@ export const AdventureStageView: React.FC<AdventureStageViewProps> = ({
         sound.playChestOpen();
       } else {
         sound.playAttack();
-        window.setTimeout(() => sound.playCoin(), 140);
+        actionTimersRef.current.push(window.setTimeout(() => sound.playCoin(), 140));
       }
 
-      window.setTimeout(() => {
-        setHeroPose('celebrate');
-        if (!isChest) setMonsterState('defeated');
-      }, 360);
+      actionTimersRef.current.push(
+        window.setTimeout(() => {
+          setHeroPose('celebrate');
+          if (!isChest) setMonsterState('defeated');
+        }, 360)
+      );
 
       setCoinsEarned((c) => c + finalGain);
       setBaseCoinsTotal((c) => c + base);
@@ -200,7 +213,7 @@ export const AdventureStageView: React.FC<AdventureStageViewProps> = ({
       // Wrong answer: gentle retry without losing earlier progress
       setWrongOptionIndices((prev) => [...prev, optionIdx]);
       setHeroPose('hit');
-      window.setTimeout(() => setHeroPose('idle'), 350);
+      actionTimersRef.current.push(window.setTimeout(() => setHeroPose('idle'), 350));
 
       if (shieldsLeft > 0) {
         sound.playShieldBlock();

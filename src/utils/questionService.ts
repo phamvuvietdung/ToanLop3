@@ -4,6 +4,12 @@ import {
   getFallbackQuestionsForTopic,
   getFallbackQuestionsForChapters,
 } from './fallbackQuestions';
+import {
+  buildQuestionScopeKey,
+  getRecentExcludedQuestions,
+  normalizeQuestionKey,
+  recordRecentSessionQuestions,
+} from './recentQuestionsStorage';
 import { GoogleGenAI, Type } from '@google/genai';
 
 export interface GenerateResult {
@@ -25,8 +31,16 @@ function buildPrompt(
   topic: string,
   count: number,
   difficulty: DifficultyLevel,
-  selectedChapterIds?: string[]
+  selectedChapterIds?: string[],
+  excludeQuestions?: string[]
 ): string {
+  const excludeBlock =
+    excludeQuestions && excludeQuestions.length > 0
+      ? `\n\nDANH SÁCH CÂU HỎI ĐÃ DÙNG TRONG 2 LẦN CHƠI GẦN NHẤT (TUYỆT ĐỐI KHÔNG ĐƯỢC LẶP LẠI HOẶC CHỈ ĐỔI NHẸ CÁCH DIỄN ĐẠT):\n${excludeQuestions
+          .slice(0, 30)
+          .map((q) => `- ${q}`)
+          .join('\n')}`
+      : '';
   const difficultyGuide =
     difficulty === 'advanced'
       ? `CẤP ĐỘ: NÂNG CAO (Thử thách tư duy cho học sinh khá giỏi lớp 3)
@@ -57,7 +71,7 @@ YÊU CẦU ĐỊNH DẠNG JSON NGHIÊM NGẶT. Trả về mảng gồm chính x�
 - options: Mảng chính xác 4 chuỗi đáp án KHÁC NHAU (ghi rõ đơn vị nếu có)
 - correctIndex: Vị trí đáp án đúng trong options (0, 1, 2 hoặc 3)
 - hint: Câu gợi ý từng bước, không nói thẳng đáp án
-- explanation: Lời giải chi tiết, dễ hiểu`;
+- explanation: Lời giải chi tiết, dễ hiểu${excludeBlock}`;
   }
 
   return `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
@@ -78,7 +92,7 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
 - options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
 - correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
 - hint: Câu gợi ý từng bước, khơi gợi tư duy cho bé (tuyệt đối không nói thẳng đáp án)
-- explanation: Lời giải chi tiết`;
+- explanation: Lời giải chi tiết${excludeBlock}`;
 }
 
 /**
@@ -90,9 +104,10 @@ async function generateDirectlyWithGemini(
   count: number,
   apiKey: string,
   difficulty: DifficultyLevel,
-  selectedChapterIds?: string[]
+  selectedChapterIds?: string[],
+  excludeQuestions?: string[]
 ): Promise<Question[]> {
-  const prompt = buildPrompt(topic, count, difficulty, selectedChapterIds);
+  const prompt = buildPrompt(topic, count, difficulty, selectedChapterIds, excludeQuestions);
 
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
@@ -163,18 +178,59 @@ function getSmartFallback(
   topic: string,
   count: number,
   difficulty: DifficultyLevel,
-  selectedChapterIds?: string[]
+  selectedChapterIds?: string[],
+  excludeNormalized?: Set<string>
 ): Question[] {
   if (selectedChapterIds && selectedChapterIds.length > 0) {
-    return getFallbackQuestionsForChapters(selectedChapterIds, count, difficulty);
+    return getFallbackQuestionsForChapters(selectedChapterIds, count, difficulty, excludeNormalized);
   }
-  return getFallbackQuestionsForTopic(topic, count, difficulty);
+  return getFallbackQuestionsForTopic(topic, count, difficulty, excludeNormalized);
+}
+
+/**
+ * Đảm bảo danh sách câu hỏi không chứa câu trùng lặp trong cùng 1 đề
+ * và không trùng với 2 lần chơi gần nhất (nếu AI vô tình lặp lại sẽ tự động bù câu mới).
+ */
+function ensureNoDuplicates(
+  incoming: Question[],
+  targetCount: number,
+  topic: string,
+  difficulty: DifficultyLevel,
+  selectedChapterIds: string[] | undefined,
+  excludeNormalized: Set<string>
+): Question[] {
+  const unique: Question[] = [];
+  const seen = new Set<string>(excludeNormalized);
+
+  for (const q of incoming) {
+    const key = normalizeQuestionKey(q?.question || '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push({ ...q, difficulty });
+    if (unique.length >= targetCount) break;
+  }
+
+  if (unique.length < targetCount) {
+    const needed = targetCount - unique.length;
+    const filler = getSmartFallback(topic, needed, difficulty, selectedChapterIds, seen);
+    for (const fq of filler) {
+      const key = normalizeQuestionKey(fq?.question || '');
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        unique.push({ ...fq, difficulty });
+      }
+      if (unique.length >= targetCount) break;
+    }
+  }
+
+  return unique.map((q, idx) => ({ ...q, id: idx + 1 }));
 }
 
 /**
  * Universal question generator supporting:
  * - Basic & Advanced difficulty levels
  * - Multi-chapter custom review (1–6 chapters)
+ * - Guaranteed no-duplicate questions against the last 2 play sessions
  * - Hybrid Mode (Smart Standard SGK free generator or Gemini AI with user's key)
  */
 export async function requestQuestions(
@@ -186,10 +242,14 @@ export async function requestQuestions(
   selectedChapterIds?: string[]
 ): Promise<GenerateResult> {
   const trimmedKey = apiKey ? apiKey.trim() : '';
+  const scopeKey = buildQuestionScopeKey(topic, difficulty, selectedChapterIds);
+  const { rawList: excludeQuestions, normalizedSet: excludeNormalized } =
+    getRecentExcludedQuestions(scopeKey);
 
   // Mode 1: No API Key -> Smart SGK curriculum generator
   if (!trimmedKey) {
-    const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
+    const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds, excludeNormalized);
+    recordRecentSessionQuestions(scopeKey, fallback);
     return {
       questions: fallback,
       notice: 'Đang làm bài với Bộ đề thông minh chuẩn SGK Toán 3 (Miễn phí & không cần API Key).',
@@ -206,10 +266,11 @@ export async function requestQuestions(
       body: JSON.stringify({
         topic,
         count,
-        forceRefresh,
+        forceRefresh: forceRefresh || excludeQuestions.length > 0,
         apiKey: trimmedKey,
         difficulty,
         selectedChapterIds,
+        excludeQuestions,
       }),
     });
 
@@ -234,11 +295,18 @@ export async function requestQuestions(
         throw new ApiError(data.error || 'Lỗi từ máy chủ', response.status);
       }
 
-      const stamped = Array.isArray(data.questions)
-        ? data.questions.map((q: Question) => ({ ...q, difficulty }))
-        : [];
+      const rawIncoming = Array.isArray(data.questions) ? (data.questions as Question[]) : [];
+      const finalQuestions = ensureNoDuplicates(
+        rawIncoming,
+        count,
+        topic,
+        difficulty,
+        selectedChapterIds,
+        excludeNormalized
+      );
+      recordRecentSessionQuestions(scopeKey, finalQuestions);
       return {
-        questions: stamped,
+        questions: finalQuestions,
         notice: data.notice,
         source: 'ai',
       };
@@ -253,15 +321,25 @@ export async function requestQuestions(
   // Static hosting (GitHub Pages) fallback with client-side Gemini SDK
   if (isStaticHost) {
     try {
-      const questions = await generateDirectlyWithGemini(
+      const rawQuestions = await generateDirectlyWithGemini(
         topic,
         count,
         trimmedKey,
         difficulty,
-        selectedChapterIds
+        selectedChapterIds,
+        excludeQuestions
       );
+      const finalQuestions = ensureNoDuplicates(
+        rawQuestions,
+        count,
+        topic,
+        difficulty,
+        selectedChapterIds,
+        excludeNormalized
+      );
+      recordRecentSessionQuestions(scopeKey, finalQuestions);
       return {
-        questions,
+        questions: finalQuestions,
         source: 'ai',
       };
     } catch (clientErr: any) {
@@ -283,7 +361,8 @@ export async function requestQuestions(
       }
 
       console.warn('AI generation error, using smart generator:', clientErr);
-      const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
+      const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds, excludeNormalized);
+      recordRecentSessionQuestions(scopeKey, fallback);
       return {
         questions: fallback,
         notice: 'Tạm thời dùng Bộ đề thông minh chuẩn SGK do kết nối AI bị gián đoạn.',
@@ -292,7 +371,8 @@ export async function requestQuestions(
     }
   }
 
-  const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
+  const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds, excludeNormalized);
+  recordRecentSessionQuestions(scopeKey, fallback);
   return {
     questions: fallback,
     source: 'smart_standard',
