@@ -25,6 +25,12 @@ export interface ServerStudyRecord {
   totalQuestions: number;
   timestamp: number;
   source: 'ai' | 'smart_standard';
+  difficulty?: 'basic' | 'advanced';
+  mode?: 'practice' | 'battle';
+  opponentName?: string;
+  opponentScore?: number;
+  battleResult?: 'win' | 'lose' | 'draw';
+  selectedChapters?: string[];
 }
 
 export function readServerHistory(): ServerStudyRecord[] {

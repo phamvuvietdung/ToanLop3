@@ -1,1 +1,4 @@
-export { getFallbackQuestionsForTopic } from '../src/utils/fallbackQuestions';
+export {
+  getFallbackQuestionsForTopic,
+  getFallbackQuestionsForChapters,
+} from '../src/utils/fallbackQuestions';

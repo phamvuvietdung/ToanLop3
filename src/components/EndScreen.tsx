@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import confetti from 'canvas-confetti';
-import { Trophy, RotateCcw, Star, Award, Sparkles, CheckCircle2, XCircle, ChevronDown, ChevronUp, BookOpen, RefreshCw } from 'lucide-react';
+import { Trophy, RotateCcw, Star, Award, Sparkles, CheckCircle2, XCircle, ChevronDown, ChevronUp, BookOpen, RefreshCw, Swords } from 'lucide-react';
 import { sound } from '../utils/audio';
-import { Question, UserAnswer, Lesson } from '../types';
+import { DifficultyLevel, Question, UserAnswer, Lesson } from '../types';
 
 interface EndScreenProps {
   score: number;
@@ -11,8 +11,11 @@ interface EndScreenProps {
   questions: Question[];
   userAnswers: Record<number, UserAnswer>;
   currentLesson: Lesson | null;
+  difficulty: DifficultyLevel;
   onRetrySameQuestions: () => void;
   onGenerateNewQuestions: () => void;
+  onChallengeBattle?: () => void;
+  onSwitchDifficulty?: (nextDifficulty: DifficultyLevel) => void;
   onBackToHome: () => void;
 }
 
@@ -24,8 +27,11 @@ export const EndScreen: React.FC<EndScreenProps> = ({
   questions,
   userAnswers,
   currentLesson,
+  difficulty,
   onRetrySameQuestions,
   onGenerateNewQuestions,
+  onChallengeBattle,
+  onSwitchDifficulty,
   onBackToHome,
 }) => {
   const [expandedDetails, setExpandedDetails] = useState<boolean>(true);
@@ -135,7 +141,11 @@ export const EndScreen: React.FC<EndScreenProps> = ({
 
         {currentLesson && (
           <p className="text-sky-700 font-extrabold text-sm md:text-base mb-2">
-            📖 {currentLesson.title}
+            {currentLesson.title}
+            <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+            <span className={difficulty === 'advanced' ? 'text-rose-600' : 'text-sky-600'}>
+              Cấp độ {difficulty === 'advanced' ? 'Nâng cao' : 'Cơ bản'}
+            </span>
           </p>
         )}
 
@@ -260,54 +270,88 @@ export const EndScreen: React.FC<EndScreenProps> = ({
           )}
         </div>
 
-        {/* 3 Action Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch justify-center pt-2">
-          {/* Retry Same Questions */}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            type="button"
-            onClick={() => {
-              sound.playSelect();
-              onRetrySameQuestions();
-            }}
-            className="flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-black text-base md:text-lg py-3.5 px-5 rounded-2xl shadow-lg shadow-emerald-200 border-b-4 border-emerald-700 active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <RotateCcw className="w-5 h-5 stroke-[3]" />
-            <span>Làm Lại Bài Này 🔄</span>
-          </motion.button>
-
-          {/* Generate 10 New Questions for this topic */}
-          {currentLesson && (
+        {/* Action Buttons */}
+        <div className="space-y-3 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch justify-center">
             <motion.button
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               type="button"
               onClick={() => {
                 sound.playSelect();
-                onGenerateNewQuestions();
+                onRetrySameQuestions();
               }}
-              className="flex-1 bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-600 hover:to-blue-600 text-white font-black text-base md:text-lg py-3.5 px-5 rounded-2xl shadow-lg shadow-sky-200 border-b-4 border-blue-700 active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-black text-base py-3.5 px-5 rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
             >
-              <RefreshCw className="w-5 h-5" />
-              <span>Luyện 10 Câu Mới ⚡</span>
+              <RotateCcw className="w-5 h-5" />
+              <span>Làm lại bài này</span>
             </motion.button>
-          )}
 
-          {/* Back to Table of Contents */}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            type="button"
-            onClick={() => {
-              sound.playSelect();
-              onBackToHome();
-            }}
-            className="sm:w-auto bg-amber-400 hover:bg-amber-500 text-amber-950 font-black text-base md:text-lg py-3.5 px-6 rounded-2xl shadow-lg border-b-4 border-amber-600 active:border-b-0 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <BookOpen className="w-5 h-5" />
-            <span>Mục Lục SGK</span>
-          </motion.button>
+            {currentLesson && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                type="button"
+                onClick={() => {
+                  sound.playSelect();
+                  onGenerateNewQuestions();
+                }}
+                className="flex-1 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-black text-base py-3.5 px-5 rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-5 h-5" />
+                <span>Luyện bộ đề mới</span>
+              </motion.button>
+            )}
+
+            <motion.button
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              type="button"
+              onClick={() => {
+                sound.playSelect();
+                onBackToHome();
+              }}
+              className="sm:w-auto bg-slate-800 hover:bg-slate-900 text-white font-black text-base py-3.5 px-6 rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <BookOpen className="w-5 h-5" />
+              <span>Mục lục</span>
+            </motion.button>
+          </div>
+
+          {(onChallengeBattle || onSwitchDifficulty) && (
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch justify-center">
+              {onChallengeBattle && currentLesson && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playBattleStart();
+                    onChallengeBattle();
+                  }}
+                  className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-black text-sm md:text-base py-3 px-5 rounded-2xl shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Swords className="w-4 h-4" />
+                  <span>Thách đấu Siêu lì bài này</span>
+                </button>
+              )}
+
+              {onSwitchDifficulty && currentLesson && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playSelect();
+                    onSwitchDifficulty(difficulty === 'basic' ? 'advanced' : 'basic');
+                  }}
+                  className="flex-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-black text-sm md:text-base py-3 px-5 rounded-2xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <span>
+                    {difficulty === 'basic'
+                      ? 'Thử sức cấp độ Nâng cao'
+                      : 'Luyện lại cấp độ Cơ bản'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </motion.div>

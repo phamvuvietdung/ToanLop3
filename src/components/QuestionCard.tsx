@@ -39,6 +39,14 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             </h2>
             <p className="text-sm md:text-base font-bold text-slate-500">
               {question.category}
+              {question.difficulty && (
+                <>
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+                  <span className={question.difficulty === 'advanced' ? 'text-rose-600 font-extrabold' : 'text-sky-600 font-extrabold'}>
+                    {question.difficulty === 'advanced' ? 'Nâng cao' : 'Cơ bản'}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>

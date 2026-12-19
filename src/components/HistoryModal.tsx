@@ -304,35 +304,67 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                       className="bg-white hover:bg-slate-50 border-2 border-slate-100 hover:border-amber-200 rounded-2xl p-3.5 transition-all flex items-center justify-between gap-3 shadow-xs"
                     >
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                              rec.source === 'ai'
-                                ? 'bg-purple-100 text-purple-700'
-                                : 'bg-sky-100 text-sky-700'
-                            }`}
-                          >
-                            {rec.source === 'ai' ? 'Trí tuệ nhân tạo' : 'Đề chuẩn SGK'}
-                          </span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1">
                           <h4 className="font-black text-slate-800 text-sm md:text-base truncate">
                             {rec.lessonTitle}
                           </h4>
                         </div>
 
-                        <div className="flex items-center gap-3 text-xs text-slate-500 font-medium">
-                          <span className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 font-semibold">
+                          <span>
+                            {rec.mode === 'battle'
+                              ? `Thi đấu vs ${rec.opponentName || 'Siêu lì'}`
+                              : rec.source === 'ai'
+                              ? 'AI Gemini'
+                              : 'Đề chuẩn SGK'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              rec.difficulty === 'advanced'
+                                ? 'text-rose-600 font-extrabold'
+                                : 'text-sky-600 font-extrabold'
+                            }
+                          >
+                            {rec.difficulty === 'advanced' ? 'Nâng cao' : 'Cơ bản'}
+                          </span>
+                          {rec.mode === 'battle' && rec.battleResult && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={
+                                  rec.battleResult === 'win'
+                                    ? 'text-emerald-700 font-extrabold'
+                                    : rec.battleResult === 'draw'
+                                    ? 'text-amber-700 font-extrabold'
+                                    : 'text-rose-700 font-extrabold'
+                                }
+                              >
+                                {rec.battleResult === 'win'
+                                  ? 'Thắng'
+                                  : rec.battleResult === 'draw'
+                                  ? 'Hòa'
+                                  : 'Thua'}{' '}
+                                ({rec.score}–{rec.opponentScore ?? 0})
+                              </span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
                             {formatDate(rec.timestamp)}
                           </span>
-                          <span>•</span>
-                          <span>Đúng {rec.correctCount}/{rec.totalQuestions} câu</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Đúng {rec.correctCount}/{rec.totalQuestions}
+                          </span>
                         </div>
                       </div>
 
                       {/* Score Badge and Practice Again Button */}
                       <div className="flex items-center gap-2 flex-shrink-0">
                         <div
-                          className={`px-3 py-1.5 rounded-xl font-black text-xs md:text-sm text-center min-w-[65px] ${
+                          className={`px-3 py-1.5 rounded-xl font-black text-xs md:text-sm text-center min-w-[65px] tabular-nums ${
                             isHigh
                               ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                               : isMedium

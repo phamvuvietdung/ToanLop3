@@ -11,15 +11,21 @@ import {
   Layers,
   Award,
   History,
+  Swords,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Lesson } from '../types';
+import { motion } from 'motion/react';
+import { DifficultyLevel, Lesson } from '../types';
 import { TOC } from '../data/toc';
 import { sound } from '../utils/audio';
 import { getLessonProgressMap } from '../utils/historyStorage';
 
 interface HomeScreenProps {
+  difficulty: DifficultyLevel;
+  onChangeDifficulty: (difficulty: DifficultyLevel) => void;
   onSelectLesson: (lesson: Lesson) => void;
+  onOpenCustomReview: () => void;
+  onOpenBattleSetup: () => void;
   onOpenHistory?: () => void;
 }
 
@@ -118,7 +124,14 @@ const CHAPTER_THEMES = [
   },
 ];
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectLesson, onOpenHistory }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+  difficulty,
+  onChangeDifficulty,
+  onSelectLesson,
+  onOpenCustomReview,
+  onOpenBattleSetup,
+  onOpenHistory,
+}) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTopicFilter, setActiveTopicFilter] = useState<string>('all');
   const [progressMap, setProgressMap] = useState<Record<string, { bestScore: number; bestPercentage: number; attemptsCount: number }>>({});
@@ -171,36 +184,46 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectLesson, onOpenHi
     >
       {/* Top Banner & Search */}
       <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 md:p-8 shadow-xl border-4 border-sky-100">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div>
-            <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <span className="px-3 py-1 rounded-full text-xs font-black bg-sky-100 text-sky-800 uppercase tracking-wider">
-                Sách Giáo Khoa Toán 3
-              </span>
-              <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
-                Tập Một • Kết nối tri thức
-              </span>
+            <div className="text-xs font-bold text-slate-500 mb-1.5">
+              Sách giáo khoa Toán 3 · Tập Một · Kết nối tri thức
             </div>
             <h2 className="text-2xl md:text-4xl font-black text-slate-800 tracking-tight">
-              Mục Lục 7 Chủ Đề Học Tập 📚
+              Mục Lục 7 Chủ Đề Học Tập
             </h2>
             <p className="text-slate-600 font-medium text-sm md:text-base mt-1">
-              Bé hãy chọn một bài học dưới đây để bắt đầu làm 10 câu đố thông minh nhé!
+              Đã hoàn thành <span className="font-black text-emerald-700 tabular-nums">{completedLessonsCount}/{totalLessonsCount}</span> bài học
+              <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+              Chọn cấp độ rồi bấm vào bài học để bắt đầu!
             </p>
           </div>
 
-          {/* Highlights & Quick History Link */}
-          <div className="flex items-center gap-2 md:gap-3 flex-wrap md:flex-nowrap">
-            <div className="bg-sky-50 border border-sky-200 px-3.5 py-2.5 rounded-2xl text-center flex-1 min-w-[95px]">
-              <div className="text-xl md:text-2xl font-black text-sky-600">7</div>
-              <div className="text-[11px] font-bold text-sky-900 uppercase">Chủ đề</div>
-            </div>
-            <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-2xl text-center flex-1 min-w-[95px]">
-              <div className="text-xl md:text-2xl font-black text-emerald-600">
-                {completedLessonsCount}/{totalLessonsCount}
-              </div>
-              <div className="text-[11px] font-bold text-emerald-900 uppercase">Đã làm</div>
-            </div>
+          {/* Primary Actions: Battle vs Siêu lì & Scoreboard */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playBattleStart();
+                onOpenBattleSetup();
+              }}
+              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 hover:from-rose-700 hover:to-orange-600 text-white font-black text-sm md:text-base shadow-md flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Swords className="w-5 h-5" />
+              <span>Thi đấu với Siêu lì</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sound.playSelect();
+                onOpenCustomReview();
+              }}
+              className="px-4 py-3 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black text-sm flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-amber-700" />
+              <span>Ôn tập tùy chọn</span>
+            </button>
 
             {onOpenHistory && (
               <button
@@ -209,17 +232,60 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectLesson, onOpenHi
                   sound.playSelect();
                   onOpenHistory();
                 }}
-                className="bg-amber-50 hover:bg-amber-100 border-2 border-amber-300 px-3.5 py-2.5 rounded-2xl text-center flex-1 min-w-[110px] transition-all cursor-pointer shadow-xs hover:shadow-md"
+                className="px-4 py-3 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-extrabold text-sm flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <div className="text-xl md:text-2xl font-black text-amber-600 flex items-center justify-center gap-1">
-                  <History className="w-5 h-5 text-amber-500" />
-                </div>
-                <div className="text-[11px] font-black text-amber-900 uppercase">
-                  Bảng điểm
-                </div>
+                <History className="w-4 h-4 text-amber-600" />
+                <span>Bảng điểm</span>
               </button>
             )}
           </div>
+        </div>
+
+        {/* Difficulty Toggle Row */}
+        <div className="pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs md:text-sm font-extrabold text-slate-700 whitespace-nowrap">
+              Cấp độ bài học:
+            </span>
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playSelect();
+                  onChangeDifficulty('basic');
+                }}
+                aria-pressed={difficulty === 'basic'}
+                className={`px-4 py-2 rounded-xl text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  difficulty === 'basic'
+                    ? 'bg-white text-sky-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Cơ bản
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playSelect();
+                  onChangeDifficulty('advanced');
+                }}
+                aria-pressed={difficulty === 'advanced'}
+                className={`px-4 py-2 rounded-xl text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  difficulty === 'advanced'
+                    ? 'bg-white text-rose-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Nâng cao
+              </button>
+            </div>
+          </div>
+
+          <p className="text-xs md:text-sm font-semibold text-slate-500">
+            {difficulty === 'basic'
+              ? 'Đang chọn Cơ bản: câu hỏi bám sát SGK Toán 3.'
+              : 'Đang chọn Nâng cao: bài toán tư duy, nhiều bước tính và mở rộng.'}
+          </p>
         </div>
 
         {/* Search Bar & Quick Filter Pills */}
@@ -343,6 +409,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectLesson, onOpenHi
 
                 {/* Chapter Lessons List */}
                 <div className="p-3.5 md:p-4 flex-1 flex flex-col space-y-2 bg-slate-50/40">
+                  {/* Featured Custom Review action inside Topic 7 */}
+                  {chapter.id === 'ch7' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playSelect();
+                        onOpenCustomReview();
+                      }}
+                      className="w-full text-left p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 hover:from-amber-100 hover:to-orange-100 border-2 border-amber-400 transition-all flex items-center justify-between gap-3 cursor-pointer shadow-sm"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center flex-shrink-0">
+                          <SlidersHorizontal className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-black text-xs md:text-sm text-amber-950 truncate">
+                            Ôn tập tùy chọn (1–6 chủ đề)
+                          </div>
+                          <div className="text-[11px] font-bold text-amber-800 truncate">
+                            Tự chọn ví dụ: 1, 2 hoặc 1, 2, 3, 5...
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                    </button>
+                  )}
+
                   {chapter.lessons.map((lesson) => {
                     // Extract lesson number badge if available (e.g., "Bài 1. ...")
                     const match = lesson.title.match(/^Bài\s+(\d+)\.\s*(.*)$/i);

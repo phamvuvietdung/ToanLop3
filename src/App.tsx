@@ -1,7 +1,14 @@
 import { useState, useCallback, useEffect } from 'react';
-import confetti from 'canvas-confetti';
 import { MATH_QUESTIONS } from './data/questions';
-import { BearState, Question, UserAnswer, Lesson } from './types';
+import {
+  BearState,
+  DifficultyLevel,
+  GameMode,
+  Lesson,
+  Question,
+  StudyRecord,
+  UserAnswer,
+} from './types';
 import { BearCheerleader } from './components/BearCheerleader';
 import { ProgressBar } from './components/ProgressBar';
 import { QuestionCard } from './components/QuestionCard';
@@ -11,17 +18,34 @@ import { HomeScreen } from './components/HomeScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { HistoryModal } from './components/HistoryModal';
+import { CustomReviewModal } from './components/CustomReviewModal';
+import { BattleSetupModal } from './components/BattleSetupModal';
+import { BattleArena } from './components/BattleArena';
 import { getStoredApiKey, hasStoredApiKey } from './utils/apiKeyStorage';
 import { requestQuestions, ApiError } from './utils/questionService';
 import { saveStudyRecord, syncHistoryWithServer } from './utils/historyStorage';
 import { sound } from './utils/audio';
 
+type PendingAction = {
+  type: 'lesson' | 'generate_new';
+  lesson: Lesson;
+  difficulty: DifficultyLevel;
+  mode: GameMode;
+  questionCount: number;
+  selectedChapterIds?: string[];
+};
+
 export default function App() {
-  const [appState, setAppState] = useState<'home' | 'loading' | 'playing' | 'end'>('home');
+  const [appState, setAppState] = useState<'home' | 'loading' | 'playing' | 'battle' | 'end'>('home');
   const [questions, setQuestions] = useState<Question[]>(MATH_QUESTIONS);
   const [currentLesson, setCurrentLesson] = useState<Lesson | null>(null);
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('basic');
+  const [activeDifficulty, setActiveDifficulty] = useState<DifficultyLevel>('basic');
+  const [activeQuestionCount, setActiveQuestionCount] = useState<number>(10);
+  const [activeSelectedChapters, setActiveSelectedChapters] = useState<string[] | undefined>(undefined);
   const [activeQuestionSource, setActiveQuestionSource] = useState<'ai' | 'smart_standard'>('smart_standard');
-  
+  const [battleRoundSeed, setBattleRoundSeed] = useState<number>(0);
+
   const [currentIdx, setCurrentIdx] = useState<number>(0);
   const [score, setScore] = useState<number>(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -29,8 +53,11 @@ export default function App() {
   const [showHint, setShowHint] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
-  // History modal state
+  // Modals state
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
+  const [isCustomReviewOpen, setIsCustomReviewOpen] = useState<boolean>(false);
+  const [isBattleSetupOpen, setIsBattleSetupOpen] = useState<boolean>(false);
+  const [battleInitialLesson, setBattleInitialLesson] = useState<Lesson | null>(null);
 
   // Sync study history with server on initial mount
   useEffect(() => {
@@ -42,15 +69,13 @@ export default function App() {
   const [apiKeyErrorMessage, setApiKeyErrorMessage] = useState<string | null>(null);
   const [apiKeyInfoMessage, setApiKeyInfoMessage] = useState<string | null>(null);
   const [hasApiKey, setHasApiKey] = useState<boolean>(() => hasStoredApiKey());
-  const [pendingAction, setPendingAction] = useState<
-    | { type: 'lesson'; lesson: Lesson }
-    | { type: 'generate_new'; lesson: Lesson }
-    | null
-  >(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   // Bear cheer state
   const [bearState, setBearState] = useState<BearState>('normal');
-  const [bearMessage, setBearMessage] = useState<string>('Chào bé! Cùng học Toán nhé! Mỗi câu chỉ trả lời 1 lần thôi nhé! 🐻');
+  const [bearMessage, setBearMessage] = useState<string>(
+    'Chào bé! Cùng học Toán nhé! Mỗi câu chỉ trả lời 1 lần thôi nhé! 🐻'
+  );
 
   const currentQuestion = questions[currentIdx];
   const isLastQuestion = currentIdx === questions.length - 1;
@@ -74,16 +99,21 @@ export default function App() {
     setApiKeyInfoMessage(null);
   }, []);
 
-  // Option selection: records user answer without revealing right/wrong
-  const handleSelectOption = useCallback((index: number) => {
-    if (!currentQuestion) return;
-    sound.playSelect();
-    setSelectedOption(index);
-    setBearState('normal');
-    setBearMessage('Bé đã chọn đáp án rồi! Hãy bấm "Câu tiếp theo" (hoặc "Nộp bài") để tiếp tục nhé! 🐾');
-  }, [currentQuestion]);
+  // Option selection: records user answer without revealing right/wrong in practice mode
+  const handleSelectOption = useCallback(
+    (index: number) => {
+      if (!currentQuestion) return;
+      sound.playSelect();
+      setSelectedOption(index);
+      setBearState('normal');
+      setBearMessage(
+        'Bé đã chọn đáp án rồi! Hãy bấm "Câu tiếp theo" (hoặc "Nộp bài") để tiếp tục nhé! 🐾'
+      );
+    },
+    [currentQuestion]
+  );
 
-  // Advance to next question or show end screen and save history
+  // Advance to next question or show end screen and save history (Practice mode)
   const handleNextQuestion = useCallback(() => {
     if (!currentQuestion) return;
 
@@ -107,7 +137,6 @@ export default function App() {
     setUserAnswers(updatedAnswers);
 
     if (isLastQuestion) {
-      // Calculate total correct answers and final score at the end of quiz
       const correctCount = questions.filter((q) => {
         if (q.id === currentQuestion.id) {
           return isCorrect;
@@ -118,21 +147,25 @@ export default function App() {
       const finalScore = correctCount * 10;
       setScore(finalScore);
 
-      // Save record to study history
       if (currentLesson) {
         saveStudyRecord({
           lessonId: currentLesson.id,
           lessonTitle: currentLesson.title,
           score: finalScore,
           totalScore: questions.length * 10,
-          correctCount: correctCount,
+          correctCount,
           totalQuestions: questions.length,
           source: activeQuestionSource,
+          difficulty: activeDifficulty,
+          mode: 'practice',
+          selectedChapters: activeSelectedChapters,
         });
       }
 
-      setBearState(finalScore >= (questions.length * 10 * 0.7) ? 'celebrate' : 'normal');
-      setBearMessage('Chúc mừng bé đã hoàn thành bài thi! Cùng xem bảng điểm và lời giải chi tiết bên dưới nhé! 🎉');
+      setBearState(finalScore >= questions.length * 10 * 0.7 ? 'celebrate' : 'normal');
+      setBearMessage(
+        'Chúc mừng bé đã hoàn thành bài thi! Cùng xem bảng điểm và lời giải chi tiết bên dưới nhé! 🎉'
+      );
       setAppState('end');
     } else {
       setCurrentIdx((prev) => prev + 1);
@@ -141,13 +174,25 @@ export default function App() {
       setBearState('normal');
       setBearMessage('Câu tiếp theo đã sẵn sàng! Bé đọc kỹ đề bài trước khi chọn nhé! 🚀');
     }
-  }, [currentQuestion, selectedOption, userAnswers, isLastQuestion, questions, currentLesson, activeQuestionSource]);
+  }, [
+    currentQuestion,
+    selectedOption,
+    userAnswers,
+    isLastQuestion,
+    questions,
+    currentLesson,
+    activeQuestionSource,
+    activeDifficulty,
+    activeSelectedChapters,
+  ]);
 
   const handleToggleHint = useCallback(() => {
     setShowHint((prev) => {
       const nextState = !prev;
       if (nextState) {
-        setBearMessage('Bé đọc kỹ gợi ý nhé, suy nghĩ cẩn thận để chọn đáp án đúng nhất! 💡');
+        setBearMessage(
+          'Bé đọc kỹ gợi ý nhé, suy nghĩ cẩn thận để chọn đáp án đúng nhất! 💡'
+        );
       }
       return nextState;
     });
@@ -174,166 +219,276 @@ export default function App() {
     setAppState('playing');
   }, []);
 
-  // Handler when user chooses a lesson from the Home Screen
-  const handleStartLesson = useCallback(async (lesson: Lesson, overrideKey?: string) => {
-    const key = overrideKey !== undefined ? overrideKey : getStoredApiKey();
+  // Unified session launcher for Practice & Battle modes, single lesson & custom chapters
+  const launchSession = useCallback(
+    async (params: {
+      lesson: Lesson;
+      difficulty: DifficultyLevel;
+      mode: GameMode;
+      questionCount?: number;
+      selectedChapterIds?: string[];
+      forceRefresh?: boolean;
+      overrideKey?: string;
+    }) => {
+      const {
+        lesson,
+        difficulty: lvl,
+        mode,
+        questionCount = 10,
+        selectedChapterIds,
+        forceRefresh = false,
+        overrideKey,
+      } = params;
 
-    setAppState('loading');
-    try {
-      const data = await requestQuestions(lesson.title, 10, key, false);
+      const key = overrideKey !== undefined ? overrideKey : getStoredApiKey();
+      setIsCustomReviewOpen(false);
+      setIsBattleSetupOpen(false);
+      setAppState('loading');
 
-      setQuestions(data.questions);
-      setCurrentLesson(lesson);
-      setActiveQuestionSource(data.source);
-      setCurrentIdx(0);
-      setScore(0);
-      setSelectedOption(null);
-      setUserAnswers({});
-      setShowHint(false);
-      setPendingAction(null);
-      setBearState('normal');
-      setBearMessage(
-        data.notice
-          ? 'Gấu đã mở bài tập cho bé! Mỗi câu chỉ làm 1 lần, hãy tính thật cẩn thận nhé! 🐻'
-          : 'Gấu đã chuẩn bị xong 10 câu hỏi! Mỗi câu chỉ làm 1 lần, bé cố gắng nhé! 🐻'
-      );
-      setAppState('playing');
-    } catch (err: any) {
-      if (err instanceof ApiError && err.code === 429) {
-        // Fallback gracefully to smart curriculum so the child is NEVER blocked
-        try {
-          const fallbackData = await requestQuestions(lesson.title, 10, '', false);
-          setQuestions(fallbackData.questions);
-          setCurrentLesson(lesson);
-          setActiveQuestionSource('smart_standard');
-          setCurrentIdx(0);
-          setScore(0);
-          setSelectedOption(null);
-          setUserAnswers({});
-          setShowHint(false);
-          setPendingAction(null);
-          setBearState('thinking');
-          setBearMessage('API Key tạm hết hạn mức (429). Gấu đã tự động bật Bộ đề thông minh chuẩn SGK cho bé nhé! 🐻✨');
+      const applySession = (loadedQuestions: Question[], source: 'ai' | 'smart_standard', notice?: string) => {
+        setQuestions(loadedQuestions);
+        setCurrentLesson(lesson);
+        setActiveDifficulty(lvl);
+        setActiveQuestionCount(questionCount);
+        setActiveSelectedChapters(selectedChapterIds);
+        setActiveQuestionSource(source);
+        setCurrentIdx(0);
+        setScore(0);
+        setSelectedOption(null);
+        setUserAnswers({});
+        setShowHint(false);
+        setPendingAction(null);
+
+        if (mode === 'battle') {
+          setBattleRoundSeed((s) => s + 1);
+          setAppState('battle');
+        } else {
+          setBearState('normal');
+          const lvlLabel = lvl === 'advanced' ? 'Nâng cao' : 'Cơ bản';
+          setBearMessage(
+            notice
+              ? `Gấu đã mở bài cấp độ ${lvlLabel} (${loadedQuestions.length} câu)! Bé làm thật cẩn thận nhé! 🐻`
+              : `100% sẵn sàng (${lvlLabel})! Bé đọc kỹ từng câu trước khi chọn nhé! 🐻`
+          );
           setAppState('playing');
-          return;
-        } catch {
-          // If fallback fails
         }
-      }
+      };
 
-      setAppState('home');
-      if (err instanceof ApiError && err.code === 401) {
-        setPendingAction({ type: 'lesson', lesson });
-        handleOpenApiKeyModal(
-          err.message || 'API Key không hợp lệ. Vui lòng kiểm tra lại!',
-          null
+      try {
+        const data = await requestQuestions(
+          lesson.title,
+          questionCount,
+          key,
+          forceRefresh,
+          lvl,
+          selectedChapterIds
         );
-        return;
+        applySession(data.questions, data.source, data.notice);
+      } catch (err: any) {
+        if (err instanceof ApiError && err.code === 429) {
+          try {
+            const fallbackData = await requestQuestions(
+              lesson.title,
+              questionCount,
+              '',
+              forceRefresh,
+              lvl,
+              selectedChapterIds
+            );
+            applySession(
+              fallbackData.questions,
+              'smart_standard',
+              'API Key tạm hết hạn mức (429). Đã chuyển sang Bộ đề thông minh chuẩn SGK.'
+            );
+            return;
+          } catch {
+            // Fall through to error handling
+          }
+        }
+
+        setAppState('home');
+        if (err instanceof ApiError && err.code === 401) {
+          setPendingAction({
+            type: forceRefresh ? 'generate_new' : 'lesson',
+            lesson,
+            difficulty: lvl,
+            mode,
+            questionCount,
+            selectedChapterIds,
+          });
+          handleOpenApiKeyModal(
+            err.message || 'API Key không hợp lệ. Vui lòng kiểm tra lại!'
+          );
+          return;
+        }
+
+        setBearState('thinking');
+        setBearMessage(err?.message || 'Không thể tạo câu hỏi mới. Vui lòng thử lại.');
       }
+    },
+    [handleOpenApiKeyModal]
+  );
 
-      alert(err.message || 'Không thể tạo câu hỏi mới. Vui lòng thử lại.');
-    }
-  }, [handleOpenApiKeyModal]);
+  // Pick a lesson from HomeScreen or HistoryModal
+  const handleStartLesson = useCallback(
+    (lesson: Lesson) => {
+      launchSession({
+        lesson,
+        difficulty,
+        mode: 'practice',
+        questionCount: 10,
+      });
+    },
+    [difficulty, launchSession]
+  );
 
-  // Generate a fresh set of 10 questions for the current lesson from EndScreen
-  const handleGenerateNewQuestions = useCallback(async (overrideKey?: string) => {
+  // Start custom review (1–6 chapters) from Topic 7 modal
+  const handleStartCustomReview = useCallback(
+    (params: {
+      chapterIds: string[];
+      difficulty: DifficultyLevel;
+      questionCount: number;
+      mode: GameMode;
+    }) => {
+      const nums = params.chapterIds.map((id) => id.replace('ch', '')).join(', ');
+      const title =
+        params.chapterIds.length === 6
+          ? 'Ôn tập tổng hợp (Chủ đề 1–6)'
+          : `Ôn tập tùy chọn (Chủ đề ${nums})`;
+
+      setDifficulty(params.difficulty);
+      launchSession({
+        lesson: {
+          id: `custom_${params.chapterIds.join('_')}`,
+          title,
+        },
+        difficulty: params.difficulty,
+        mode: params.mode,
+        questionCount: params.questionCount,
+        selectedChapterIds: params.chapterIds,
+      });
+    },
+    [launchSession]
+  );
+
+  // Start battle from BattleSetupModal
+  const handleStartBattle = useCallback(
+    (params: {
+      lesson: Lesson;
+      difficulty: DifficultyLevel;
+      questionCount: number;
+      selectedChapterIds?: string[];
+    }) => {
+      setDifficulty(params.difficulty);
+      launchSession({
+        lesson: params.lesson,
+        difficulty: params.difficulty,
+        mode: 'battle',
+        questionCount: params.questionCount,
+        selectedChapterIds: params.selectedChapterIds,
+        forceRefresh: true,
+      });
+    },
+    [launchSession]
+  );
+
+  // Generate fresh set of questions for the current lesson (Practice mode)
+  const handleGenerateNewQuestions = useCallback(() => {
     if (!currentLesson) {
       setAppState('home');
       return;
     }
+    launchSession({
+      lesson: currentLesson,
+      difficulty: activeDifficulty,
+      mode: 'practice',
+      questionCount: activeQuestionCount,
+      selectedChapterIds: activeSelectedChapters,
+      forceRefresh: true,
+    });
+  }, [currentLesson, activeDifficulty, activeQuestionCount, activeSelectedChapters, launchSession]);
 
-    const key = overrideKey !== undefined ? overrideKey : getStoredApiKey();
+  // Switch difficulty straight from EndScreen
+  const handleSwitchDifficultyFromEnd = useCallback(
+    (nextDifficulty: DifficultyLevel) => {
+      if (!currentLesson) return;
+      setDifficulty(nextDifficulty);
+      launchSession({
+        lesson: currentLesson,
+        difficulty: nextDifficulty,
+        mode: 'practice',
+        questionCount: activeQuestionCount,
+        selectedChapterIds: activeSelectedChapters,
+        forceRefresh: true,
+      });
+    },
+    [currentLesson, activeQuestionCount, activeSelectedChapters, launchSession]
+  );
 
-    setAppState('loading');
-    try {
-      const data = await requestQuestions(currentLesson.title, 10, key, true);
+  // Challenge Siêu lì right after finishing a practice session
+  const handleChallengeBattleFromEnd = useCallback(() => {
+    if (!currentLesson) return;
+    launchSession({
+      lesson: currentLesson,
+      difficulty: activeDifficulty,
+      mode: 'battle',
+      questionCount: Math.min(15, activeQuestionCount),
+      selectedChapterIds: activeSelectedChapters,
+      forceRefresh: true,
+    });
+  }, [currentLesson, activeDifficulty, activeQuestionCount, activeSelectedChapters, launchSession]);
 
-      setQuestions(data.questions);
-      setActiveQuestionSource(data.source);
-      setCurrentIdx(0);
-      setScore(0);
-      setSelectedOption(null);
-      setUserAnswers({});
-      setShowHint(false);
-      setPendingAction(null);
-      setBearState('normal');
-      setBearMessage('10 câu hỏi hoàn toàn mới đã sẵn sàng! Cùng thử sức nào bé ơi! 🐻🚀');
-      setAppState('playing');
-    } catch (err: any) {
-      if (err instanceof ApiError && err.code === 429) {
-        // Fallback to fresh smart standard questions
-        try {
-          const fallbackData = await requestQuestions(currentLesson.title, 10, '', true);
-          setQuestions(fallbackData.questions);
-          setActiveQuestionSource('smart_standard');
-          setCurrentIdx(0);
-          setScore(0);
-          setSelectedOption(null);
-          setUserAnswers({});
-          setShowHint(false);
-          setPendingAction(null);
-          setBearState('thinking');
-          setBearMessage('API Key tạm hết hạn mức (429). Gấu đã tạo 10 câu hỏi thông minh mới cho bé rồi nhé! 🐻✨');
-          setAppState('playing');
-          return;
-        } catch {
-          // If fallback fails
-        }
-      }
+  // Save battle history callback
+  const handleBattleRecordSaved = useCallback(
+    (record: Omit<StudyRecord, 'id' | 'timestamp'>) => {
+      saveStudyRecord(record);
+    },
+    []
+  );
 
-      setAppState('end');
-      if (err instanceof ApiError && err.code === 401) {
-        setPendingAction({ type: 'generate_new', lesson: currentLesson });
-        handleOpenApiKeyModal(
-          err.message || 'API Key không hợp lệ. Vui lòng kiểm tra lại!',
-          null
+  // Handler when user saves or changes mode in the API Key modal
+  const handleSaveApiKey = useCallback(
+    (newKey: string) => {
+      const isKeySaved = Boolean(newKey && newKey.trim());
+      setHasApiKey(isKeySaved);
+      setIsApiKeyModalOpen(false);
+      setApiKeyErrorMessage(null);
+      setApiKeyInfoMessage(null);
+
+      if (pendingAction) {
+        const action = pendingAction;
+        setPendingAction(null);
+        launchSession({
+          lesson: action.lesson,
+          difficulty: action.difficulty,
+          mode: action.mode,
+          questionCount: action.questionCount,
+          selectedChapterIds: action.selectedChapterIds,
+          forceRefresh: action.type === 'generate_new',
+          overrideKey: newKey,
+        });
+      } else {
+        setBearState('celebrate');
+        setBearMessage(
+          isKeySaved
+            ? 'Đã kích hoạt chế độ Gemini AI! Bé cùng bắt đầu ôn tập nhé! 🐻✨'
+            : 'Đã chuyển sang chế độ Đề chuẩn SGK (Miễn phí 100%)! Cùng học nào bé ơi! 🐻📚'
         );
-        return;
       }
-
-      alert(err.message || 'Không thể tạo câu hỏi mới. Vui lòng thử lại.');
-    }
-  }, [currentLesson, handleOpenApiKeyModal]);
-
-  // Handler when user saves or changes mode in the modal
-  const handleSaveApiKey = useCallback((newKey: string) => {
-    const isKeySaved = Boolean(newKey && newKey.trim());
-    setHasApiKey(isKeySaved);
-    setIsApiKeyModalOpen(false);
-    setApiKeyErrorMessage(null);
-    setApiKeyInfoMessage(null);
-
-    // If an action was pending, resume it seamlessly!
-    if (pendingAction) {
-      const action = pendingAction;
-      setPendingAction(null);
-      if (action.type === 'lesson') {
-        handleStartLesson(action.lesson, newKey);
-      } else if (action.type === 'generate_new') {
-        handleGenerateNewQuestions(newKey);
-      }
-    } else {
-      setBearState('celebrate');
-      setBearMessage(
-        isKeySaved
-          ? 'Đã kích hoạt chế độ Gemini AI! Bé cùng bắt đầu ôn tập nhé! 🐻✨'
-          : 'Đã chuyển sang chế độ Đề chuẩn SGK (Miễn phí 100%)! Cùng học nào bé ơi! 🐻📚'
-      );
-    }
-  }, [pendingAction, handleStartLesson, handleGenerateNewQuestions]);
+    },
+    [pendingAction, launchSession]
+  );
 
   const questionIds = questions.map((q) => q.id);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-sky-100 via-blue-50 to-indigo-100 font-sans text-slate-800 flex flex-col relative overflow-x-hidden selection:bg-sky-200">
-      {/* Decorative math background badges */}
+      {/* Decorative math background symbols */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <span className="absolute top-12 left-10 text-4xl opacity-20 font-black text-sky-700 animate-float select-none">+</span>
-        <span className="absolute top-36 right-16 text-4xl opacity-20 font-black text-amber-700 animate-float select-none" style={{ animationDelay: '1s' }}>×</span>
-        <span className="absolute bottom-28 left-16 text-3xl opacity-20 font-black text-emerald-700 animate-float select-none" style={{ animationDelay: '1.5s' }}>÷</span>
-        <span className="absolute bottom-36 right-12 text-3xl opacity-20 font-black text-sky-700 animate-float select-none" style={{ animationDelay: '2s' }}>=</span>
-        <span className="absolute top-1/2 left-4 text-3xl opacity-20 select-none">⭐</span>
-        <span className="absolute top-2/3 right-6 text-3xl opacity-20 select-none">📐</span>
+        <span className="absolute top-12 left-10 text-4xl opacity-15 font-black text-sky-700 animate-float select-none">+</span>
+        <span className="absolute top-36 right-16 text-4xl opacity-15 font-black text-amber-700 animate-float select-none" style={{ animationDelay: '1s' }}>×</span>
+        <span className="absolute bottom-28 left-16 text-3xl opacity-15 font-black text-emerald-700 animate-float select-none" style={{ animationDelay: '1.5s' }}>÷</span>
+        <span className="absolute bottom-36 right-12 text-3xl opacity-15 font-black text-sky-700 animate-float select-none" style={{ animationDelay: '2s' }}>=</span>
       </div>
 
       <main
@@ -353,7 +508,14 @@ export default function App() {
         {appState === 'home' && (
           <div className="w-full my-2 md:my-4">
             <HomeScreen
+              difficulty={difficulty}
+              onChangeDifficulty={setDifficulty}
               onSelectLesson={handleStartLesson}
+              onOpenCustomReview={() => setIsCustomReviewOpen(true)}
+              onOpenBattleSetup={() => {
+                setBattleInitialLesson(null);
+                setIsBattleSetupOpen(true);
+              }}
               onOpenHistory={() => setIsHistoryModalOpen(true)}
             />
           </div>
@@ -364,10 +526,7 @@ export default function App() {
         {appState === 'playing' && currentQuestion && (
           <div className="flex-1 flex flex-col justify-center w-full max-w-5xl mx-auto">
             <div className="mb-4">
-              <BearCheerleader
-                state={bearState}
-                message={bearMessage}
-              />
+              <BearCheerleader state={bearState} message={bearMessage} />
             </div>
             <ProgressBar
               currentIndex={currentIdx}
@@ -388,6 +547,35 @@ export default function App() {
           </div>
         )}
 
+        {appState === 'battle' && currentLesson && (
+          <div className="flex-1 flex flex-col justify-center w-full">
+            <BattleArena
+              key={battleRoundSeed}
+              questions={questions}
+              currentLesson={currentLesson}
+              difficulty={activeDifficulty}
+              source={activeQuestionSource}
+              selectedChapterIds={activeSelectedChapters}
+              onRecordSaved={handleBattleRecordSaved}
+              onRematchSameQuestions={() => {
+                setBattleRoundSeed((s) => s + 1);
+                setAppState('battle');
+              }}
+              onNewBattleQuestions={() =>
+                launchSession({
+                  lesson: currentLesson,
+                  difficulty: activeDifficulty,
+                  mode: 'battle',
+                  questionCount: activeQuestionCount,
+                  selectedChapterIds: activeSelectedChapters,
+                  forceRefresh: true,
+                })
+              }
+              onBackToHome={handleBackToHome}
+            />
+          </div>
+        )}
+
         {appState === 'end' && (
           <div className="my-auto">
             <EndScreen
@@ -396,8 +584,11 @@ export default function App() {
               questions={questions}
               userAnswers={userAnswers}
               currentLesson={currentLesson}
+              difficulty={activeDifficulty}
               onRetrySameQuestions={handleRetrySameQuestions}
-              onGenerateNewQuestions={() => handleGenerateNewQuestions()}
+              onGenerateNewQuestions={handleGenerateNewQuestions}
+              onChallengeBattle={handleChallengeBattleFromEnd}
+              onSwitchDifficulty={handleSwitchDifficultyFromEnd}
               onBackToHome={handleBackToHome}
             />
           </div>
@@ -420,8 +611,25 @@ export default function App() {
         onSelectLesson={handleStartLesson}
       />
 
+      {/* Custom Multi-Chapter Review Modal (Topic 7) */}
+      <CustomReviewModal
+        isOpen={isCustomReviewOpen}
+        defaultDifficulty={difficulty}
+        onClose={() => setIsCustomReviewOpen(false)}
+        onStart={handleStartCustomReview}
+      />
+
+      {/* Battle Setup Modal (vs Siêu lì) */}
+      <BattleSetupModal
+        isOpen={isBattleSetupOpen}
+        defaultDifficulty={difficulty}
+        initialLesson={battleInitialLesson}
+        onClose={() => setIsBattleSetupOpen(false)}
+        onStartBattle={handleStartBattle}
+      />
+
       <footer className="relative z-10 py-3 text-center text-xs md:text-sm font-bold text-sky-900/70">
-        <span>Bé Giỏi Toán Lớp 3 • Kết nối tri thức với cuộc sống 🌟</span>
+        <span>Bé Giỏi Toán Lớp 3 · Kết nối tri thức với cuộc sống</span>
       </footer>
     </div>
   );

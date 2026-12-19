@@ -5,8 +5,9 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
-import { getFallbackQuestionsForTopic } from "./server/fallbackQuestions";
+import { getFallbackQuestionsForTopic, getFallbackQuestionsForChapters } from "./server/fallbackQuestions";
 import { readServerHistory, writeServerHistory, ServerStudyRecord } from "./server/historyStorage";
+import { TOC } from "./src/data/toc";
 
 function getAIClient(apiKey?: string) {
   const key = (apiKey && typeof apiKey === "string" ? apiKey.trim() : "") || process.env.GEMINI_API_KEY || "";
@@ -27,8 +28,50 @@ function getAIClient(apiKey?: string) {
 const topicCache = new Map<string, { timestamp: number; questions: any[] }>();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-async function generateWithGemini(topic: string, count: number, modelName: string, apiKey?: string) {
-  const prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
+async function generateWithGemini(
+  topic: string,
+  count: number,
+  modelName: string,
+  apiKey?: string,
+  difficulty: "basic" | "advanced" = "basic",
+  selectedChapterIds?: string[]
+) {
+  const difficultyGuide =
+    difficulty === "advanced"
+      ? `CẤP ĐỘ: NÂNG CAO (Thử thách tư duy cho học sinh khá giỏi lớp 3)
+- Ưu tiên bài toán có lời văn 2–3 bước tính, tìm thành phần chưa biết kết hợp phép tính, bài toán ngược (VD: biết chu vi tìm cạnh, biết số dư lớn nhất tìm số bị chia), biểu thức có dấu ngoặc hoặc quy luật dãy số.
+- Số liệu hợp lý trong phạm vi chương trình Toán lớp 3 HK1, phương án nhiễu thông minh.`
+      : `CẤP ĐỘ: CƠ BẢN (Bám sát SGK Toán 3 Tập 1)
+- Câu hỏi rõ ràng, ngắn gọn, dễ hiểu, giúp học sinh nắm chắc kiến thức nền tảng của bài học.
+- Kết hợp câu hỏi tính nhẩm nhanh và bài toán lời văn 1 bước đơn giản gắn với thực tế.`;
+
+  let prompt = "";
+  if (Array.isArray(selectedChapterIds) && selectedChapterIds.length > 0) {
+    const selectedTitles = TOC.filter((c) => selectedChapterIds.includes(c.id))
+      .map((c) => `- ${c.title}`)
+      .join("\n");
+
+    prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm ÔN TẬP TỔNG HỢP bám sát Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống - Tập 1).
+
+DANH SÁCH CÁC CHỦ ĐỀ ĐƯỢC CHỌN (BẮT BUỘC PHÂN BỔ ĐỀU QUA TẤT CẢ CÁC CHỦ ĐỀ NÀY, KHÔNG RA NGOÀI DANH SÁCH):
+${selectedTitles}
+
+${difficultyGuide}
+
+Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${count} object, mỗi object có cấu trúc sau:
+- id: số thứ tự (1-${count})
+- stageName: Tên màn chơi kèm chủ đề (VD: "Chủ đề 2 · Câu 1")
+- category: Tên ngắn gọn chủ đề / dạng toán của câu hỏi
+- categoryIcon: 1 emoji đại diện phù hợp
+- question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt
+- options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (ghi rõ đơn vị nếu có)
+- correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
+- hint: Câu gợi ý từng bước, không nói thẳng đáp án
+- explanation: Lời giải chi tiết`;
+  } else {
+    prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
+
+${difficultyGuide}
 
 ĐIỀU KIỆN BẮT BUỘC VỀ NỘI DUNG BÀI HỌC: 
 1. ĐÚNG CHỦ ĐỀ: Nếu bài học là Bảng nhân/chia nào (Ví dụ: "Bảng nhân 4, bảng chia 4") thì TẤT CẢ các câu hỏi tính toán và bài toán đố phải bám sát chính xác con số đó (ví dụ số 4), tuyệt đối không nhầm sang bảng nhân chia khác.
@@ -41,11 +84,12 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
 - category: Tên dạng toán (VD: "${topic}")
 - categoryIcon: 1 emoji đại diện phù hợp
 - question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt dành cho học sinh lớp 3
-- options: Mảng chứa chính xác 4 chuỗi đáp án (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
+- options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
 - correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
 - hint: Câu gợi ý từng bước, khơi gợi tư duy cho bé (tuyệt đối không nói thẳng đáp án)
 - explanation: Lời giải chi tiết
 `;
+  }
 
   const ai = getAIClient(apiKey);
   const response = await ai.models.generateContent({
@@ -123,14 +167,29 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true }));
 
   app.post("/api/generate-questions-by-topic", async (req, res) => {
-    const { topic, count = 10, forceRefresh = false, apiKey } = req.body;
-    if (!topic) {
+    const {
+      topic,
+      count = 10,
+      forceRefresh = false,
+      apiKey,
+      difficulty = "basic",
+      selectedChapterIds,
+    } = req.body;
+    const safeDifficulty: "basic" | "advanced" = difficulty === "advanced" ? "advanced" : "basic";
+    const safeChapters: string[] | undefined =
+      Array.isArray(selectedChapterIds) && selectedChapterIds.length > 0
+        ? selectedChapterIds.filter((id: any) => typeof id === "string")
+        : undefined;
+
+    if (!topic && !safeChapters) {
       return res.status(400).json({ error: "Thiếu thông tin chủ đề (topic)" });
     }
 
     const effectiveKey = (apiKey && typeof apiKey === "string" ? apiKey.trim() : "") || process.env.GEMINI_API_KEY || "";
     if (!effectiveKey) {
-      const fallback = getFallbackQuestionsForTopic(topic, count);
+      const fallback = safeChapters
+        ? getFallbackQuestionsForChapters(safeChapters, count, safeDifficulty)
+        : getFallbackQuestionsForTopic(topic, count, safeDifficulty);
       return res.json({
         questions: fallback,
         notice: "Đang học với Bộ đề thông minh chuẩn SGK Toán 3 (Miễn phí & không cần API Key).",
@@ -140,7 +199,8 @@ async function startServer() {
 
     // Check cache first to avoid burning quota unnecessarily
     const keyFingerprint = effectiveKey.slice(-6);
-    const cacheKey = `${keyFingerprint}_${topic.trim()}_${count}`;
+    const chapterKey = safeChapters ? [...safeChapters].sort().join(",") : "";
+    const cacheKey = `${keyFingerprint}_${(topic || "").trim()}_${count}_${safeDifficulty}_${chapterKey}`;
     const cached = topicCache.get(cacheKey);
     if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return res.json({ questions: cached.questions, fromCache: true });
@@ -148,7 +208,14 @@ async function startServer() {
 
     // Attempt 1: Fast stable model gemini-3.8-flash per gemini-api skill
     try {
-      const questions = await generateWithGemini(topic, count, "gemini-3.8-flash", effectiveKey);
+      const questions = await generateWithGemini(
+        topic || "Ôn tập tùy chọn",
+        count,
+        "gemini-3.8-flash",
+        effectiveKey,
+        safeDifficulty,
+        safeChapters
+      );
       topicCache.set(cacheKey, { timestamp: Date.now(), questions });
       return res.json({ questions });
     } catch (errPrimary: any) {
@@ -172,7 +239,14 @@ async function startServer() {
 
       // Attempt fallback model gemini-3.1-flash-lite if temporary model glitch
       try {
-        const questions = await generateWithGemini(topic, count, "gemini-3.1-flash-lite", effectiveKey);
+        const questions = await generateWithGemini(
+          topic || "Ôn tập tùy chọn",
+          count,
+          "gemini-3.1-flash-lite",
+          effectiveKey,
+          safeDifficulty,
+          safeChapters
+        );
         topicCache.set(cacheKey, { timestamp: Date.now(), questions });
         return res.json({ questions, fallbackModelUsed: true });
       } catch (errSecondary: any) {

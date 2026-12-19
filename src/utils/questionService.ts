@@ -1,5 +1,9 @@
-import { Question } from '../types';
-import { getFallbackQuestionsForTopic } from './fallbackQuestions';
+import { DifficultyLevel, Question } from '../types';
+import { TOC } from '../data/toc';
+import {
+  getFallbackQuestionsForTopic,
+  getFallbackQuestionsForChapters,
+} from './fallbackQuestions';
 import { GoogleGenAI, Type } from '@google/genai';
 
 export interface GenerateResult {
@@ -17,21 +21,53 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Directly generate questions from client using the user's saved API key
- * This enables AI generation to work on static hosts like GitHub Pages.
- */
-async function generateDirectlyWithGemini(
+function buildPrompt(
   topic: string,
   count: number,
-  apiKey: string
-): Promise<Question[]> {
-  const prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
+  difficulty: DifficultyLevel,
+  selectedChapterIds?: string[]
+): string {
+  const difficultyGuide =
+    difficulty === 'advanced'
+      ? `CẤP ĐỘ: NÂNG CAO (Thử thách tư duy cho học sinh khá giỏi lớp 3)
+- Ưu tiên bài toán có lời văn 2–3 bước tính, tìm thành phần chưa biết kết hợp phép tính, bài toán ngược (VD: biết chu vi tìm cạnh, biết số dư lớn nhất tìm số bị chia), biểu thức có dấu ngoặc hoặc quy luật dãy số.
+- Số liệu hợp lý trong phạm vi chương trình Toán lớp 3 HK1, có phương án nhiễu thông minh.`
+      : `CẤP ĐỘ: CƠ BẢN (Bám sát SGK Toán 3 Tập 1)
+- Câu hỏi rõ ràng, ngắn gọn, dễ hiểu, giúp học sinh nắm chắc kiến thức nền tảng của bài học.
+- Kết hợp câu hỏi tính nhẩm nhanh và bài toán lời văn 1 bước đơn giản gắn với thực tế.`;
+
+  if (selectedChapterIds && selectedChapterIds.length > 0) {
+    const selectedTitles = TOC.filter((c) => selectedChapterIds.includes(c.id))
+      .map((c) => `- ${c.title}`)
+      .join('\n');
+
+    return `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm ÔN TẬP TỔNG HỢP bám sát Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống - Tập 1).
+
+DANH SÁCH CÁC CHỦ ĐỀ ĐƯỢC CHỌN (BẮT BUỘC PHÂN BỔ ĐỀU CÂU HỎI QUA TẤT CẢ CÁC CHỦ ĐỀ NÀY, KHÔNG RA CÂU HỎI NGOÀI DANH SÁCH):
+${selectedTitles}
+
+${difficultyGuide}
+
+YÊU CẦU ĐỊNH DẠNG JSON NGHIÊM NGẶT. Trả về mảng gồm chính xác ${count} object, mỗi object gồm:
+- id: số thứ tự (1-${count})
+- stageName: Tên màn chơi kèm chủ đề (VD: "Chủ đề 2 · Câu 1")
+- category: Tên ngắn gọn chủ đề / dạng toán của câu hỏi đó
+- categoryIcon: 1 emoji đại diện phù hợp
+- question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt
+- options: Mảng chính xác 4 chuỗi đáp án KHÁC NHAU (ghi rõ đơn vị nếu có)
+- correctIndex: Vị trí đáp án đúng trong options (0, 1, 2 hoặc 3)
+- hint: Câu gợi ý từng bước, không nói thẳng đáp án
+- explanation: Lời giải chi tiết, dễ hiểu`;
+  }
+
+  return `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
+
+${difficultyGuide}
 
 ĐIỀU KIỆN BẮT BUỘC VỀ NỘI DUNG BÀI HỌC:
 1. ĐÚNG CHỦ ĐỀ: Nếu bài học là Bảng nhân/chia nào (Ví dụ: "Bảng nhân 4, bảng chia 4") thì TẤT CẢ các câu hỏi tính toán và bài toán đố phải bám sát chính xác con số đó (ví dụ số 4), tuyệt đối không nhầm sang bảng nhân chia khác.
-2. SỐ LIỆU ĐA DẠNG: Sử dụng các con số ngẫu nhiên khác nhau trong mỗi câu hỏi để học sinh có thể ôn tập nhiều lần bài học này mà không bị trùng lặp đề.
-3. ĐA DẠNG CÂU HỎI: Có câu hỏi tính nhẩm nhanh, có câu hỏi bài toán đố có lời văn gắn với thực tế đời sống.
+2. SỐ LIỆU ĐA DẠNG: Sử dụng các con số ngẫu nhiên khác nhau trong mỗi câu hỏi để học sinh có thể ôn tập nhiều lần mà không trùng lặp đề.
+3. ĐA DẠNG CÂU HỎI: Kết hợp câu hỏi tính nhẩm, điền số và bài toán đố có lời văn gắn với thực tế đời sống.
 
 Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${count} object, mỗi object có cấu trúc sau:
 - id: số thứ tự (1-${count})
@@ -39,11 +75,24 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
 - category: Tên dạng toán (VD: "${topic}")
 - categoryIcon: 1 emoji đại diện phù hợp
 - question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt dành cho học sinh lớp 3
-- options: Mảng chứa chính xác 4 chuỗi đáp án (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
+- options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
 - correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
 - hint: Câu gợi ý từng bước, khơi gợi tư duy cho bé (tuyệt đối không nói thẳng đáp án)
-- explanation: Lời giải chi tiết
-`;
+- explanation: Lời giải chi tiết`;
+}
+
+/**
+ * Directly generate questions from client using the user's saved API key
+ * This enables AI generation to work on static hosts like GitHub Pages.
+ */
+async function generateDirectlyWithGemini(
+  topic: string,
+  count: number,
+  apiKey: string,
+  difficulty: DifficultyLevel,
+  selectedChapterIds?: string[]
+): Promise<Question[]> {
+  const prompt = buildPrompt(topic, count, difficulty, selectedChapterIds);
 
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
@@ -94,7 +143,8 @@ Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${
   if (!text) {
     throw new Error('Không nhận được phản hồi từ AI');
   }
-  return JSON.parse(text);
+  const parsed = JSON.parse(text) as Question[];
+  return parsed.map((q) => ({ ...q, difficulty }));
 }
 
 function checkIs429(err: any): boolean {
@@ -109,22 +159,37 @@ function checkIs429(err: any): boolean {
   );
 }
 
+function getSmartFallback(
+  topic: string,
+  count: number,
+  difficulty: DifficultyLevel,
+  selectedChapterIds?: string[]
+): Question[] {
+  if (selectedChapterIds && selectedChapterIds.length > 0) {
+    return getFallbackQuestionsForChapters(selectedChapterIds, count, difficulty);
+  }
+  return getFallbackQuestionsForTopic(topic, count, difficulty);
+}
+
 /**
- * Universal question generator with Hybrid Mode (Phương án 3):
- * - If no API Key: 100% instant generation using smart grade-3 math algorithm (Zero cost, no key needed, no 429 errors!)
- * - If API Key is present: calls Gemini AI (via server or client). If 429 error occurs, notifies and falls back gracefully.
+ * Universal question generator supporting:
+ * - Basic & Advanced difficulty levels
+ * - Multi-chapter custom review (1–6 chapters)
+ * - Hybrid Mode (Smart Standard SGK free generator or Gemini AI with user's key)
  */
 export async function requestQuestions(
   topic: string,
   count: number = 10,
   apiKey?: string,
-  forceRefresh: boolean = false
+  forceRefresh: boolean = false,
+  difficulty: DifficultyLevel = 'basic',
+  selectedChapterIds?: string[]
 ): Promise<GenerateResult> {
   const trimmedKey = apiKey ? apiKey.trim() : '';
 
-  // Mode 1: No API Key -> Default to high-quality smart SGK curriculum generator
+  // Mode 1: No API Key -> Smart SGK curriculum generator
   if (!trimmedKey) {
-    const fallback = getFallbackQuestionsForTopic(topic, count);
+    const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
     return {
       questions: fallback,
       notice: 'Đang làm bài với Bộ đề thông minh chuẩn SGK Toán 3 (Miễn phí & không cần API Key).',
@@ -143,6 +208,8 @@ export async function requestQuestions(
         count,
         forceRefresh,
         apiKey: trimmedKey,
+        difficulty,
+        selectedChapterIds,
       }),
     });
 
@@ -167,8 +234,11 @@ export async function requestQuestions(
         throw new ApiError(data.error || 'Lỗi từ máy chủ', response.status);
       }
 
+      const stamped = Array.isArray(data.questions)
+        ? data.questions.map((q: Question) => ({ ...q, difficulty }))
+        : [];
       return {
-        questions: data.questions,
+        questions: stamped,
         notice: data.notice,
         source: 'ai',
       };
@@ -180,10 +250,16 @@ export async function requestQuestions(
     isStaticHost = true;
   }
 
-  // If on static hosting (GitHub Pages) with API Key, generate directly in browser
+  // Static hosting (GitHub Pages) fallback with client-side Gemini SDK
   if (isStaticHost) {
     try {
-      const questions = await generateDirectlyWithGemini(topic, count, trimmedKey);
+      const questions = await generateDirectlyWithGemini(
+        topic,
+        count,
+        trimmedKey,
+        difficulty,
+        selectedChapterIds
+      );
       return {
         questions,
         source: 'ai',
@@ -206,9 +282,8 @@ export async function requestQuestions(
         throw new ApiError('API Key không hợp lệ. Vui lòng kiểm tra lại!', 401);
       }
 
-      // Network or other error -> Fallback gracefully to smart question generator
       console.warn('AI generation error, using smart generator:', clientErr);
-      const fallback = getFallbackQuestionsForTopic(topic, count);
+      const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
       return {
         questions: fallback,
         notice: 'Tạm thời dùng Bộ đề thông minh chuẩn SGK do kết nối AI bị gián đoạn.',
@@ -217,7 +292,7 @@ export async function requestQuestions(
     }
   }
 
-  const fallback = getFallbackQuestionsForTopic(topic, count);
+  const fallback = getSmartFallback(topic, count, difficulty, selectedChapterIds);
   return {
     questions: fallback,
     source: 'smart_standard',
