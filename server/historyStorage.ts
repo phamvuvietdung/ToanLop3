@@ -26,7 +26,7 @@ export interface ServerStudyRecord {
   timestamp: number;
   source: 'ai' | 'smart_standard';
   difficulty?: 'basic' | 'advanced';
-  mode?: 'practice' | 'battle';
+  mode?: 'practice' | 'battle' | 'adventure';
   opponentName?: string;
   opponentScore?: number;
   battleResult?: 'win' | 'lose' | 'draw';

@@ -13,6 +13,7 @@ import {
   History,
   Swords,
   SlidersHorizontal,
+  Compass,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DifficultyLevel, Lesson } from '../types';
@@ -26,6 +27,7 @@ interface HomeScreenProps {
   onSelectLesson: (lesson: Lesson) => void;
   onOpenCustomReview: () => void;
   onOpenBattleSetup: () => void;
+  onOpenAdventure: () => void;
   onOpenHistory?: () => void;
 }
 
@@ -130,6 +132,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectLesson,
   onOpenCustomReview,
   onOpenBattleSetup,
+  onOpenAdventure,
   onOpenHistory,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,6 +204,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           {/* Primary Actions: Battle vs Siêu lì & Scoreboard */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playBattleStart();
+                onOpenAdventure();
+              }}
+              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-amber-950 font-black text-sm md:text-base shadow-md flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Compass className="w-5 h-5" />
+              <span>Phiêu lưu kho báu</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {

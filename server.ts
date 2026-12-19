@@ -7,6 +7,7 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { getFallbackQuestionsForTopic, getFallbackQuestionsForChapters } from "./server/fallbackQuestions";
 import { readServerHistory, writeServerHistory, ServerStudyRecord } from "./server/historyStorage";
+import { readServerAdventureProfile, writeServerAdventureProfile, ServerAdventureProfile } from "./server/adventureStorage";
 import { TOC } from "./src/data/toc";
 
 function getAIClient(apiKey?: string) {
@@ -367,6 +368,47 @@ async function startServer() {
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ error: "Không thể xóa lịch sử" });
+    }
+  });
+
+  // Adventure game profile sync endpoints
+  app.get("/api/adventure", (req, res) => {
+    try {
+      const profile = readServerAdventureProfile();
+      return res.json({ profile });
+    } catch {
+      return res.status(500).json({ error: "Không thể tải hồ sơ phiêu lưu", profile: null });
+    }
+  });
+
+  app.post("/api/adventure", (req, res) => {
+    try {
+      const profile: ServerAdventureProfile = req.body;
+      if (!profile || !profile.initialized || typeof profile.name !== "string") {
+        return res.status(400).json({ error: "Hồ sơ phiêu lưu không hợp lệ" });
+      }
+      writeServerAdventureProfile(profile);
+      return res.json({ success: true, profile });
+    } catch {
+      return res.status(500).json({ error: "Không thể lưu hồ sơ phiêu lưu" });
+    }
+  });
+
+  app.post("/api/adventure/sync", (req, res) => {
+    try {
+      const { localProfile } = req.body as { localProfile?: ServerAdventureProfile | null };
+      const serverProfile = readServerAdventureProfile();
+
+      let chosen: ServerAdventureProfile | null = serverProfile;
+      if (localProfile && localProfile.initialized) {
+        if (!serverProfile || (localProfile.updatedAt || 0) >= (serverProfile.updatedAt || 0)) {
+          chosen = localProfile;
+          writeServerAdventureProfile(localProfile);
+        }
+      }
+      return res.json({ success: true, profile: chosen });
+    } catch {
+      return res.status(500).json({ error: "Không thể đồng bộ hồ sơ phiêu lưu" });
     }
   });
 

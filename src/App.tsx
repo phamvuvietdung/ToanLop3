@@ -21,6 +21,7 @@ import { HistoryModal } from './components/HistoryModal';
 import { CustomReviewModal } from './components/CustomReviewModal';
 import { BattleSetupModal } from './components/BattleSetupModal';
 import { BattleArena } from './components/BattleArena';
+import { AdventureHub } from './components/adventure/AdventureHub';
 import { getStoredApiKey, hasStoredApiKey } from './utils/apiKeyStorage';
 import { requestQuestions, ApiError } from './utils/questionService';
 import { saveStudyRecord, syncHistoryWithServer } from './utils/historyStorage';
@@ -36,7 +37,7 @@ type PendingAction = {
 };
 
 export default function App() {
-  const [appState, setAppState] = useState<'home' | 'loading' | 'playing' | 'battle' | 'end'>('home');
+  const [appState, setAppState] = useState<'home' | 'loading' | 'playing' | 'battle' | 'adventure' | 'end'>('home');
   const [questions, setQuestions] = useState<Question[]>(MATH_QUESTIONS);
   const [currentLesson, setCurrentLesson] = useState<Lesson | null>(null);
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('basic');
@@ -493,7 +494,7 @@ export default function App() {
 
       <main
         className={`relative z-10 w-full ${
-          appState === 'home' ? 'max-w-7xl' : 'max-w-5xl lg:max-w-6xl'
+          appState === 'home' || appState === 'adventure' ? 'max-w-7xl' : 'max-w-5xl lg:max-w-6xl'
         } mx-auto px-4 py-4 md:py-8 flex-1 flex flex-col transition-all duration-300`}
       >
         <Header
@@ -516,6 +517,7 @@ export default function App() {
                 setBattleInitialLesson(null);
                 setIsBattleSetupOpen(true);
               }}
+              onOpenAdventure={() => setAppState('adventure')}
               onOpenHistory={() => setIsHistoryModalOpen(true)}
             />
           </div>
@@ -572,6 +574,16 @@ export default function App() {
                 })
               }
               onBackToHome={handleBackToHome}
+            />
+          </div>
+        )}
+
+        {appState === 'adventure' && (
+          <div className="flex-1 w-full my-2 md:my-4">
+            <AdventureHub
+              defaultDifficulty={difficulty}
+              onRecordSaved={handleBattleRecordSaved}
+              onExitToMainHome={handleBackToHome}
             />
           </div>
         )}

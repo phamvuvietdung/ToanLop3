@@ -314,6 +314,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <span>
                             {rec.mode === 'battle'
                               ? `Thi đấu vs ${rec.opponentName || 'Siêu lì'}`
+                              : rec.mode === 'adventure'
+                              ? 'Phiêu lưu kho báu'
                               : rec.source === 'ai'
                               ? 'AI Gemini'
                               : 'Đề chuẩn SGK'}
@@ -376,7 +378,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <div className="text-[10px] opacity-80">{percentage}%</div>
                         </div>
 
-                        {onSelectLesson && (
+                        {onSelectLesson && rec.mode !== 'adventure' && (
                           <button
                             type="button"
                             onClick={() => handleReplay(rec)}
