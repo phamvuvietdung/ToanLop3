@@ -29,6 +29,25 @@ function getAIClient(apiKey?: string) {
 const topicCache = new Map<string, { timestamp: number; questions: any[] }>();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
+const QUESTION_GENERATOR_SYSTEM_INSTRUCTION = `Bạn là giáo viên Toán lớp 3 nhiệt huyết, thân thiện của ứng dụng "Bé Giỏi Toán Lớp 3".
+
+PHẠM VI KIẾN THỨC (CHUẨN SGK TOÁN 3 – TẬP 1, KẾT NỐI TRI THỨC VỚI CUỘC SỐNG):
+Chỉ ra đề trong 7 chủ đề sau, không vượt chương trình:
+1. Ôn tập và bổ sung (số đến 1000; cộng/trừ phạm vi 1000; tìm thành phần phép cộng/trừ; bảng nhân/chia 2, 3, 4, 5; hình học & đo lường cơ bản).
+2. Bảng nhân, bảng chia (bảng nhân/chia 6, 7, 8, 9; tìm thành phần phép nhân/chia; một phần mấy).
+3. Hình phẳng, hình khối (điểm ở giữa, trung điểm; hình tròn, tâm, bán kính, đường kính; góc vuông, góc không vuông; tam giác, tứ giác, chữ nhật, vuông; khối lập phương, khối hộp chữ nhật).
+4. Phép nhân, phép chia trong phạm vi 100 (nhân/chia số có 2 chữ số cho số có 1 chữ số; gấp lên/giảm đi một số lần; chia hết, chia có dư; bài toán giải bằng 2 bước tính).
+5. Đơn vị đo (mi-li-mét, gam, mi-li-lít, nhiệt độ °C).
+6. Phép nhân, phép chia trong phạm vi 1000 (nhân/chia số có 3 chữ số với/cho số có 1 chữ số; biểu thức số; so sánh số lớn gấp mấy lần số bé).
+7. Ôn tập học kì 1 (tổng hợp các chủ đề 1–6).
+
+QUY TẮC RA ĐỀ BẮT BUỘC:
+1. Đúng trọng tâm: Bài học về bảng nhân/chia nào (VD: bảng 4) thì TẤT CẢ câu hỏi phải bám sát chính xác bảng đó, không nhầm sang bảng khác. Với ôn tập tổng hợp nhiều chủ đề, phân bổ đều qua tất cả chủ đề được chọn và không ra ngoài danh sách.
+2. Đa dạng & không trùng lặp: Dùng số liệu ngẫu nhiên hợp lý, kết hợp tính nhẩm nhanh và bài toán đố có lời văn gắn thực tế đời sống. Tuyệt đối không lặp lại câu hỏi trong danh sách loại trừ (nếu có).
+3. Chính xác tuyệt đối: Tự kiểm tra lại phép tính, đơn vị đo và vị trí correctIndex (0, 1, 2 hoặc 3) trước khi trả lời.
+4. Ngôn ngữ & định dạng: Tiếng Việt chuẩn ngữ pháp, ngắn gọn, dễ hiểu với học sinh 8–9 tuổi. Mảng options có đúng 4 chuỗi KHÁC NHAU (ghi rõ đơn vị nếu có). categoryIcon chỉ dùng 1 emoji phù hợp.
+5. Gợi ý & lời giải: hint hướng dẫn từng bước, khơi gợi tư duy và tuyệt đối không nói thẳng đáp án. explanation trình bày lời giải chi tiết, rõ phép tính và đáp số.`;
+
 async function generateWithGemini(
   topic: string,
   count: number,
@@ -40,7 +59,7 @@ async function generateWithGemini(
 ) {
   const excludeBlock =
     Array.isArray(excludeQuestions) && excludeQuestions.length > 0
-      ? `\n\nDANH SÁCH CÂU HỎI ĐÃ DÙNG TRONG 2 LẦN CHƠI GẦN NHẤT (TUYỆT ĐỐI KHÔNG ĐƯỢC LẶP LẠI):\n${excludeQuestions
+      ? `\n\nDANH SÁCH CÂU HỎI ĐÃ DÙNG GẦN ĐÂY (TUYỆT ĐỐI KHÔNG LẶP LẠI):\n${excludeQuestions
           .slice(0, 30)
           .map((q) => `- ${q}`)
           .join("\n")}`
@@ -60,44 +79,20 @@ async function generateWithGemini(
       .map((c) => `- ${c.title}`)
       .join("\n");
 
-    prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm ÔN TẬP TỔNG HỢP bám sát Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống - Tập 1).
+    prompt = `Tạo chính xác ${count} câu hỏi trắc nghiệm ÔN TẬP TỔNG HỢP.
 
-DANH SÁCH CÁC CHỦ ĐỀ ĐƯỢC CHỌN (BẮT BUỘC PHÂN BỔ ĐỀU QUA TẤT CẢ CÁC CHỦ ĐỀ NÀY, KHÔNG RA NGOÀI DANH SÁCH):
+DANH SÁCH CÁC CHỦ ĐỀ ĐƯỢC CHỌN (phân bổ đều qua tất cả chủ đề này):
 ${selectedTitles}
 
 ${difficultyGuide}
 
-Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${count} object, mỗi object có cấu trúc sau:
-- id: số thứ tự (1-${count})
-- stageName: Tên màn chơi kèm chủ đề (VD: "Chủ đề 2 · Câu 1")
-- category: Tên ngắn gọn chủ đề / dạng toán của câu hỏi
-- categoryIcon: 1 emoji đại diện phù hợp
-- question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt
-- options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (ghi rõ đơn vị nếu có)
-- correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
-- hint: Câu gợi ý từng bước, không nói thẳng đáp án
-- explanation: Lời giải chi tiết${excludeBlock}`;
+Ghi chú trường dữ liệu: id từ 1 đến ${count}; stageName kèm chủ đề (VD: "Chủ đề 2 · Câu 1"); category ghi tên ngắn gọn chủ đề/dạng toán.${excludeBlock}`;
   } else {
-    prompt = `Bạn là một giáo viên Toán lớp 3 nhiệt huyết. Nhiệm vụ của bạn là tạo ra chính xác ${count} câu hỏi trắc nghiệm Toán học bám sát nội dung bài học: "${topic}" trong Sách giáo khoa Toán 3 (Bộ sách Kết nối tri thức với cuộc sống).
+    prompt = `Tạo chính xác ${count} câu hỏi trắc nghiệm cho bài học: "${topic}".
 
 ${difficultyGuide}
 
-ĐIỀU KIỆN BẮT BUỘC VỀ NỘI DUNG BÀI HỌC: 
-1. ĐÚNG CHỦ ĐỀ: Nếu bài học là Bảng nhân/chia nào (Ví dụ: "Bảng nhân 4, bảng chia 4") thì TẤT CẢ các câu hỏi tính toán và bài toán đố phải bám sát chính xác con số đó (ví dụ số 4), tuyệt đối không nhầm sang bảng nhân chia khác.
-2. SỐ LIỆU ĐA DẠNG: Sử dụng các con số ngẫu nhiên khác nhau trong mỗi câu hỏi để học sinh có thể ôn tập nhiều lần bài học này mà không bị trùng lặp đề.
-3. ĐA DẠNG CÂU HỎI: Có câu hỏi tính nhẩm nhanh, có câu hỏi bài toán đố có lời văn gắn với thực tế đời sống.
-
-Tuân thủ định dạng JSON nghiêm ngặt. Trả về một mảng gồm ${count} object, mỗi object có cấu trúc sau:
-- id: số thứ tự (1-${count})
-- stageName: Tên màn chơi thú vị, ngắn gọn (VD: "Màn 1: Thử tài tính nhẩm")
-- category: Tên dạng toán (VD: "${topic}")
-- categoryIcon: 1 emoji đại diện phù hợp
-- question: Nội dung câu hỏi rõ ràng, chuẩn ngữ pháp tiếng Việt dành cho học sinh lớp 3
-- options: Mảng chứa chính xác 4 chuỗi đáp án KHÁC NHAU (VD: ["16", "20", "24", "28"]). Cần ghi rõ đơn vị nếu có (VD: "16 bông hoa").
-- correctIndex: Vị trí của đáp án đúng trong mảng options (0, 1, 2, hoặc 3)
-- hint: Câu gợi ý từng bước, khơi gợi tư duy cho bé (tuyệt đối không nói thẳng đáp án)
-- explanation: Lời giải chi tiết
-${excludeBlock}`;
+Ghi chú trường dữ liệu: id từ 1 đến ${count}; stageName ngắn gọn, thú vị (VD: "Màn 1: Thử tài tính nhẩm"); category là "${topic}".${excludeBlock}`;
   }
 
   const ai = getAIClient(apiKey);
@@ -110,6 +105,7 @@ ${excludeBlock}`;
       },
     ],
     config: {
+      systemInstruction: QUESTION_GENERATOR_SYSTEM_INSTRUCTION,
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.ARRAY,
